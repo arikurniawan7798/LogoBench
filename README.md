@@ -164,7 +164,7 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 - **Review cache and in-flight dedupe**: repeat reviews are served from disk, and simultaneous identical review or
   compare requests share one model call.
 - **DNS-rebinding and CSRF guard**: only `Host` values `127.0.0.1`, `localhost` or `[::1]` on the configured port are
-  served (a request with two `Host` headers is refused), and state-changing requests with a foreign `Origin` are refused.
+  served, and state-changing requests with a foreign `Origin` are refused.
 - **Read-only demo mode** (`server/src/demo/guard.ts`): an allow-list, not a deny-list. Only reads and the two stateless
   Tools endpoints pass; a test walks Express's router and fails if any route, read or write, has not been explicitly
   reviewed, so a new endpoint cannot reach the public demo by accident. Plus a hand-written per-IP rate limiter, security

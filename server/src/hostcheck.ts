@@ -76,10 +76,9 @@ export function hostGuard(opts: HostCheckOptions): RequestHandler {
   const publicHosts = opts.publicHosts ?? [];
 
   return (req: Request, res: Response, next: NextFunction) => {
-    // Node keeps the first of several Host headers; a proxy in front may have routed on another one. Refuse them all.
-    let hostHeaders = 0;
-    for (let i = 0; i < req.rawHeaders.length; i += 2) if (req.rawHeaders[i]!.toLowerCase() === "host") hostHeaders++;
-    const host = hostHeaders === 1 ? (req.headers.host ?? "").toLowerCase() : "";
+    // Note: with several Host headers Node keeps the first and (over TCP, Node 24) drops the rest before this runs, so
+    // duplicates cannot be detected reliably here; the first one is what gets checked.
+    const host = (req.headers.host ?? "").toLowerCase();
     const loopback = hosts.has(host);
     const isPublic = !loopback && publicHosts.length > 0 && matchPublicHost(host, publicHosts);
     if (!loopback && !isPublic) {

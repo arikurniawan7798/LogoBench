@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
-import http from "node:http";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { request } from "./helpers/request.js";
@@ -99,38 +97,6 @@ describe("Host / Origin guard", () => {
   it("publicHosts are ignored unless given (the default config never passes them)", async () => {
     const res = await request(app).get("/api/projects").set("Host", "demo.example.com");
     expect(res.status).toBe(403);
-  });
-});
-
-/** Sends raw HTTP/1.1 bytes over a local IPC socket (supertest cannot send a header twice). */
-async function rawRequest(handler: http.RequestListener, raw: string): Promise<string> {
-  const where = process.platform === "win32" ? `//./pipe/logobench-raw-${process.pid}-${Date.now()}` : path.join(os.tmpdir(), `logobench-raw-${process.pid}-${Date.now()}.sock`);
-  const server = http.createServer(handler);
-  await new Promise<void>((resolve) => server.listen(where, resolve));
-  try {
-    return await new Promise<string>((resolve, reject) => {
-      let out = "";
-      const c = net.connect(where, () => c.write(raw));
-      c.on("data", (d) => (out += d));
-      c.on("end", () => resolve(out));
-      c.on("error", reject);
-    });
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    if (process.platform !== "win32") fs.rmSync(where, { force: true });
-  }
-}
-
-describe("duplicate Host headers", () => {
-  const CRLF = String.fromCharCode(13, 10);
-  const statusLine = (res: string) => res.split(CRLF)[0];
-  it("are refused even when the first one is good (a proxy may have used the other)", async () => {
-    for (const hosts of [[GOOD, "evil.com"], [GOOD, GOOD]]) {
-      const raw = ["GET /api/projects HTTP/1.1", ...hosts.map((h) => `Host: ${h}`), "Connection: close", "", ""].join(CRLF);
-      expect(statusLine(await rawRequest(app, raw)), hosts.join(" + ")).toBe("HTTP/1.1 403 Forbidden");
-    }
-    const single = ["GET /api/projects HTTP/1.1", `Host: ${GOOD}`, "Connection: close", "", ""].join(CRLF);
-    expect(statusLine(await rawRequest(app, single))).toBe("HTTP/1.1 200 OK");
   });
 });
 
