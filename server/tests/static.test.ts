@@ -15,6 +15,7 @@ beforeAll(async () => {
   await fs.writeFile(path.join(web, "index.html"), "<!doctype html><title>SPA</title>");
   await fs.writeFile(path.join(web, "assets", "app.js"), "console.log(1)");
   await fs.writeFile(path.join(web, "robots.txt"), "User-agent: *");
+  await fs.writeFile(path.join(web, "assets", "app.css"), "body { color: red }");
   await fs.writeFile(path.join(root, "secret.txt"), "top secret");
   app = createApp({ hostCheck: false, dataDir: path.join(root, "data"), webDir: web });
 });
@@ -66,6 +67,26 @@ describe("static web serving", () => {
     const other = await request(app).get("/robots.txt");
     expect(other.status).toBe(200);
     expect(other.headers["cache-control"]).not.toContain("immutable");
+  });
+  it("compresses the JS and CSS assets for clients that accept it (brotli, else gzip), with the right headers", async () => {
+    const br = await request(app).get("/assets/app.js").set("Accept-Encoding", "gzip, deflate, br");
+    expect(br.status).toBe(200);
+    expect(br.headers["content-encoding"]).toBe("br");
+    expect(br.headers["content-type"]).toMatch(/javascript/);
+    expect(br.headers["vary"]).toMatch(/accept-encoding/i);
+    expect(br.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    const gz = await request(app).get("/assets/app.css").set("Accept-Encoding", "gzip");
+    expect(gz.headers["content-encoding"]).toBe("gzip");
+    expect(gz.headers["content-type"]).toMatch(/text\/css/);
+    expect(gz.text).toContain("color: red"); // supertest decodes gzip
+    const plain = await request(app).get("/assets/app.js").set("Accept-Encoding", "identity");
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(plain.text).toBe("console.log(1)");
+    // other files and odd names fall through to the plain static handler
+    const missing = await request(app).get("/assets/nope.js").set("Accept-Encoding", "gzip");
+    expect(missing.headers["content-encoding"]).toBeUndefined();
+    const sneaky = await request(app).get("/assets/..%2f..%2fsecret.txt").set("Accept-Encoding", "gzip");
+    expect(sneaky.text).not.toContain("top secret");
   });
   it("without webDir nothing is served at /", async () => {
     const plain = createApp({ hostCheck: false, dataDir: path.join(root, "data2") });

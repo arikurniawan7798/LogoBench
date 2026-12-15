@@ -24,6 +24,7 @@ import { MAX_UPLOAD_BYTES, MAX_JSON_BYTES } from "./limits.js";
 import { hostGuard, type HostCheckOptions } from "./hostcheck.js";
 import { createRateLimits, DEMO_RATE_LIMITS, heavyPassThrough, type RateLimitOptions } from "./ratelimit.js";
 import { DemoDisabledProvider, demoReadOnly } from "./demo/guard.js";
+import { compressedAssets } from "./compress.js";
 import { inlineScriptHashes, securityHeaders, spaContentSecurityPolicy } from "./security.js";
 
 export function createApp(
@@ -116,6 +117,8 @@ export function createApp(
     // Vite names everything under assets/ by content hash, so those files never change: cache them for a year. The HTML
     // (which points at the current hashes) is revalidated on every load, so a new build is picked up at once.
     const assetsDir = path.join(webDir, "assets") + path.sep;
+    // JS and CSS go out compressed (brotli or gzip, done once per file); everything else as is.
+    app.use("/assets", compressedAssets(assetsDir));
     app.use(
       express.static(webDir, {
         index: "index.html",
