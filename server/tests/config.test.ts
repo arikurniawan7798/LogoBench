@@ -47,6 +47,15 @@ describe("loadConfig in demo mode", () => {
     expect(c.allowedHosts).toEqual(["demo.example.com", "*.onrender.com"]);
   });
 
+  it("adds the host name a platform announces (Render, Hugging Face), deduplicated, in demo mode only", () => {
+    const c = loadConfig(env({ DEMO_MODE: "1", ALLOWED_HOSTS: "logobench.onrender.com", RENDER_EXTERNAL_HOSTNAME: "LogoBench.onrender.com" }));
+    expect(c.allowedHosts).toEqual(["logobench.onrender.com"]);
+    expect(loadConfig(env({ DEMO_MODE: "1", SPACE_HOST: "me-logobench.hf.space" })).allowedHosts).toEqual(["me-logobench.hf.space"]);
+    expect(loadConfig(env({ RENDER_EXTERNAL_HOSTNAME: "logobench.onrender.com" })).allowedHosts).toEqual([]);
+    // A malformed platform value is ignored rather than stopping the demo.
+    expect(loadConfig(env({ DEMO_MODE: "1", SPACE_HOST: "a.hf.space,b.hf.space" })).allowedHosts).toEqual([]);
+  });
+
   it("refuses malformed ALLOWED_HOSTS entries", () => {
     for (const bad of ["*", "*.com", "a.*.com", "**.x.com", "demo.example.com.", "user@demo.example.com", "demo.example.com:443", "http://demo.example.com", "exa mple.com", "-bad.com", "*example.com"]) {
       expect(() => loadConfig(env({ DEMO_MODE: "1", ALLOWED_HOSTS: bad })), bad).toThrow(ConfigError);

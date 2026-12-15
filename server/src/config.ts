@@ -38,7 +38,7 @@ export type Config = {
   demo: boolean;
   /** Address to listen on (HOST, default 127.0.0.1). Non-loopback addresses are only allowed in demo mode. */
   host: string;
-  /** Extra public host names for the Host/Origin guard (ALLOWED_HOSTS); always empty outside demo mode. */
+  /** Extra public host names for the Host/Origin guard (ALLOWED_HOSTS plus a platform-announced host name); always empty outside demo mode. */
   allowedHosts: string[];
   /** Number of reverse-proxy hops to trust for the client IP (TRUST_PROXY), or false. */
   trustProxy: number | false;
@@ -63,6 +63,16 @@ function parseAllowedHosts(raw: string | undefined): string[] {
     out.push(name);
   }
   return out;
+}
+
+/**
+ * Public host names that hosting platforms announce to the container: Render sets RENDER_EXTERNAL_HOSTNAME
+ * (<name>.onrender.com), Hugging Face Spaces set SPACE_HOST (<owner>-<space>.hf.space). Malformed values are skipped.
+ */
+function platformHosts(env: NodeJS.ProcessEnv): string[] {
+  return [env.RENDER_EXTERNAL_HOSTNAME, env.SPACE_HOST]
+    .map((v) => (v ?? "").trim().toLowerCase())
+    .filter((v) => v && !v.startsWith("*") && HOST_PATTERN_RE.test(v));
 }
 
 function parseTrustProxy(raw: string | undefined): number | false {
@@ -101,7 +111,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     geminiKey: demo ? undefined : env.GEMINI_API_KEY || undefined,
     demo,
     host: (env.HOST ?? "").trim() || "127.0.0.1",
-    allowedHosts: demo ? parseAllowedHosts(env.ALLOWED_HOSTS) : [],
+    allowedHosts: demo ? [...new Set([...parseAllowedHosts(env.ALLOWED_HOSTS), ...platformHosts(env)])] : [],
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     repoUrl: demo ? parseRepoUrl(env.DEMO_REPO_URL) : DEFAULT_REPO_URL,
   };
