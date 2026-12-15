@@ -1,9 +1,21 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createApp } from "./app.js";
-import { loadConfig, repoRoot } from "./config.js";
+import { assertBindAllowed, ConfigError, loadConfig, repoRoot, type Config } from "./config.js";
+import { ensureDemoData } from "./demo/boot.js";
 
-const { port } = loadConfig();
+let config: Config;
+try {
+  config = loadConfig();
+  assertBindAllowed(config);
+} catch (e) {
+  if (!(e instanceof ConfigError)) throw e;
+  console.error(e.message);
+  process.exit(1);
+}
+const { port, host, demo } = config;
+if (!demo && process.env.ALLOWED_HOSTS) console.warn("ALLOWED_HOSTS is ignored outside DEMO_MODE.");
+
 // `--serve-web` (used by the root `npm start`) serves the built web app from web/dist.
 let webDir: string | undefined;
 if (process.argv.includes("--serve-web")) {
@@ -13,9 +25,38 @@ if (process.argv.includes("--serve-web")) {
     process.exit(1);
   }
 }
-// Host/Origin guard: only loopback hosts on this port. In dev (no --serve-web) the browser talks to the Vite
-// dev server (strictPort 5173, see web/vite.config.ts), whose proxy rewrites Host but forwards its Origin.
+// Host/Origin guard: only loopback hosts on this port (plus ALLOWED_HOSTS in demo mode). In dev (no --serve-web) the
+// browser talks to the Vite dev server (strictPort 5173, see web/vite.config.ts), whose proxy rewrites Host but
+// forwards its Origin.
 const devOrigins = webDir ? [] : ["http://localhost:5173", "http://127.0.0.1:5173"];
-createApp({ webDir, hostCheck: { port, extraOrigins: devOrigins } }).listen(port, "127.0.0.1", () => {
-  console.log(`LogoBench listening on http://127.0.0.1:${port}`);
+// The demo is only "ready" (health 200) once its sample data is in place, so a platform does not route traffic early.
+let ready = !demo;
+const app = createApp({
+  webDir,
+  demo,
+  repoUrl: config.repoUrl,
+  trustProxy: config.trustProxy,
+  ready: () => ready,
+  hostCheck: { port, extraOrigins: devOrigins, publicHosts: config.allowedHosts },
 });
+app.listen(port, host, () => {
+  console.log(`LogoBench listening on http://${host.includes(":") ? `[${host}]` : host}:${port}`);
+  if (demo) {
+    console.log(
+      `Read-only demo mode: AI and writes are disabled. Data: ${config.dataDir}. ` +
+        `Public hosts: ${config.allowedHosts.length ? config.allowedHosts.join(", ") : "(none, loopback only)"}.`,
+    );
+  }
+});
+
+if (demo) {
+  ensureDemoData(config.dataDir).then(
+    () => {
+      ready = true;
+    },
+    (e) => {
+      console.error("Seeding the demo data failed:", e);
+      process.exit(1);
+    },
+  );
+}
