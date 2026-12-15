@@ -36,6 +36,16 @@ code. All brands in the screenshots are invented demo data from `npm run seed:de
   reviews and compares are stored.
 - **Light, Dark and Auto** themes.
 
+## Live demo / host your own
+
+<!-- LIVE DEMO URL: add the deployed demo link here after deploying (see docs/DEPLOY.md), e.g. "Try it: https://<name>.onrender.com" -->
+
+LogoBench has a read-only **demo mode** for hosting a public showcase: it seeds the invented sample brands at startup,
+disables every write and every AI call (visitors can browse everything, download the files and use the Tools, but
+cannot change anything), adds per-IP rate limits and security headers, and never reads an API key. A `Dockerfile` and
+a free-plan Render Blueprint (`render.yaml`) are included; [docs/DEPLOY.md](docs/DEPLOY.md) has step-by-step
+instructions, the free-tier terms as checked, and how to keep the cost at zero.
+
 ## Screenshots
 
 | | |
@@ -74,8 +84,8 @@ The demo has five projects (one with two versions) with reviews, palettes, type 
 a stored comparison; reviews, colors, type, mockups, exports and the comparison can all be browsed without a key.
 Anything that asks the model for something new needs a key: Run review / Re-run, Run advanced review, Suggest with AI,
 a new comparison, and the AI steps of Create identity (which then fall back to the saved palette and type). The seed
-also stores advanced reviews, so each project's PDF report is available at `/api/projects/<id>/report.pdf`, but the
-Advanced tab only shows a result after a run. The identity zip downloads its fonts from Google Fonts when it is built.
+also stores advanced reviews, which the Advanced tab shows (with the PDF report download) without a new run. The
+identity zip downloads its fonts from Google Fonts when it is built.
 `npm run seed:demo` refuses to write into a non-empty folder; `npm run seed:demo -- --force` recreates the demo data.
 
 For development, `npm run dev` starts the API with reload plus the Vite dev server on http://localhost:5173 (which proxies
@@ -154,14 +164,18 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 - **Review cache and in-flight dedupe**: repeat reviews are served from disk, and simultaneous identical review or
   compare requests share one model call.
 - **DNS-rebinding and CSRF guard**: only `Host` values `127.0.0.1`, `localhost` or `[::1]` on the configured port are
-  served, and state-changing requests with a foreign `Origin` are refused.
+  served (a request with two `Host` headers is refused), and state-changing requests with a foreign `Origin` are refused.
+- **Read-only demo mode** (`server/src/demo/guard.ts`): an allow-list, not a deny-list. Only reads and the two stateless
+  Tools endpoints pass; a test walks Express's router and fails if any route, read or write, has not been explicitly
+  reviewed, so a new endpoint cannot reach the public demo by accident. Plus a hand-written per-IP rate limiter, security
+  headers and a Content-Security-Policy whose script hash is computed from the built `index.html` at startup.
 - **Storage safety**: every write goes to a temp file and is renamed into place; the store refuses any path that resolves
   outside `DATA_DIR`; ids are validated; uploads are sniffed by magic bytes, not by extension.
 - **Secrets**: the Gemini key is sent in a request header, never returned to the browser (Settings only reports whether
   one is set), and redacted from provider error messages.
 - **Accessibility**: WAI-ARIA tabs with arrow/Home/End keys, a dialog that manages focus, labelled regions and live
   status messages, contrast ratings in the Colors tab, and `prefers-reduced-motion` support.
-- **Tests**: 411 (351 server, 60 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
+- **Tests**: 484 (408 server, 76 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
   downloads both zips over the real HTTP stack with a fake provider and a fake font server, so the suite needs no network.
 - **A Windows test-runner crash, worked around**: on the Windows development machine (Node 24), a process opening many
   loopback TCP connections occasionally died with a native fast-fail (exit code `0xC0000409`, no JS error), roughly once
@@ -182,8 +196,9 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 
 ## Known limitations and roadmap
 
-- Single user on one machine: there is no auth, no per-user storage and no quotas. Hosting it for others would need all
-  three, plus moving the API key and rate limiting server-side per user.
+- Single user on one machine: there is no auth, no per-user storage and no quotas. It is still not a multi-user app:
+  the public **demo mode** is strictly read-only (sample data, no uploads, no AI calls), and hosting a writable
+  instance for others would need all three, plus a per-user API key and quotas.
 - The default Gemini model name (`gemini-3.6-flash`, in `server/src/config.ts`) and free-tier availability change over
   time; check it against the current Gemini documentation. You can change the model in Settings without a restart.
 - Ollama support is best-effort: local vision models follow the JSON format less reliably than Gemini.
@@ -242,6 +257,17 @@ is gitignored and holds the key in plaintext. Optional variables in the same fil
 (default `data/`; a relative path is resolved from the repository root). The Settings screen only shows whether a key is
 configured. The server's settings API also accepts a `geminiKey`, which would be stored in plaintext in
 `data/settings.json` and take precedence over `.env`, but the app itself does not use this.
+
+**Demo and hosting variables** (all optional; unset, LogoBench stays local-only and read-write; details in
+[docs/DEPLOY.md](docs/DEPLOY.md#5-configuration-reference)):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DEMO_MODE` | off | `1` or `true`: read-only demo. Seeds sample data into an empty `DATA_DIR` (default `<os temp>/logobench-demo`) at startup, refuses every write except the Tools with `403 DEMO_MODE`, never calls a model or reads `GEMINI_API_KEY`, turns on rate limits. |
+| `HOST` | `127.0.0.1` | Listen address. A non-loopback address is refused unless `DEMO_MODE` is on (LogoBench has no login). |
+| `ALLOWED_HOSTS` | none | Demo mode only: public host names the Host/Origin guard accepts, comma-separated; exact names or one leading wildcard such as `*.onrender.com`. Render's and Hugging Face's own host name is added automatically. |
+| `TRUST_PROXY` | off | Number of reverse proxies in front of the app, so rate limits apply to the visitor's IP. |
+| `DEMO_REPO_URL` | this GitHub repository | Demo mode only: the "Get the source on GitHub" link in the demo banner (`https://` only). |
 
 **Ollama.** In Settings, choose the Ollama provider, set the URL (default `http://127.0.0.1:11434`) and a vision model
 (default `llama3.2-vision`; pull it first with `ollama pull llama3.2-vision`).

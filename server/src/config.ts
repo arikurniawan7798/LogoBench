@@ -70,8 +70,10 @@ function parseAllowedHosts(raw: string | undefined): string[] {
  * (<name>.onrender.com), Hugging Face Spaces set SPACE_HOST (<owner>-<space>.hf.space). Malformed values are skipped.
  */
 function platformHosts(env: NodeJS.ProcessEnv): string[] {
+  // SPACE_HOST may list a custom domain after the hf.space name, comma-separated.
   return [env.RENDER_EXTERNAL_HOSTNAME, env.SPACE_HOST]
-    .map((v) => (v ?? "").trim().toLowerCase())
+    .flatMap((v) => (v ?? "").split(","))
+    .map((v) => v.trim().toLowerCase())
     .filter((v) => v && !v.startsWith("*") && HOST_PATTERN_RE.test(v));
 }
 

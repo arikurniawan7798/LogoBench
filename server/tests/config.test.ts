@@ -52,8 +52,9 @@ describe("loadConfig in demo mode", () => {
     expect(c.allowedHosts).toEqual(["logobench.onrender.com"]);
     expect(loadConfig(env({ DEMO_MODE: "1", SPACE_HOST: "me-logobench.hf.space" })).allowedHosts).toEqual(["me-logobench.hf.space"]);
     expect(loadConfig(env({ RENDER_EXTERNAL_HOSTNAME: "logobench.onrender.com" })).allowedHosts).toEqual([]);
-    // A malformed platform value is ignored rather than stopping the demo.
-    expect(loadConfig(env({ DEMO_MODE: "1", SPACE_HOST: "a.hf.space,b.hf.space" })).allowedHosts).toEqual([]);
+    // A custom domain may follow, comma-separated; malformed entries are skipped rather than stopping the demo.
+    expect(loadConfig(env({ DEMO_MODE: "1", SPACE_HOST: "me-x.hf.space, demo.example.com" })).allowedHosts).toEqual(["me-x.hf.space", "demo.example.com"]);
+    expect(loadConfig(env({ DEMO_MODE: "1", SPACE_HOST: "*.hf.space,bad host,x.hf.space." })).allowedHosts).toEqual([]);
   });
 
   it("refuses malformed ALLOWED_HOSTS entries", () => {
