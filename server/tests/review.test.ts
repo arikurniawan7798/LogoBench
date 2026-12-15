@@ -88,6 +88,16 @@ describe("reviewLogo", () => {
     expect((await reviewLogo(ctx, pid, { brief: "a bank" })).cached).toBe(false);
   });
 
+  it("a flat reply (dimensions at the top level) is stored nested under scores", async () => {
+    const { scores, ...rest } = good();
+    provider.enqueue({ ...scores, ...rest });
+    const r = await reviewLogo(ctx, pid, {});
+    expect(r.result.scores.readability).toEqual(scores.readability);
+    const res = await request(app).get(`/api/projects/${pid}/review`);
+    expect(Object.keys(res.body.result.scores)).toEqual(dims);
+    expect(res.body.result.readability).toBeUndefined();
+  });
+
   it("provider BAD_OUTPUT leaves nothing stored", async () => {
     provider.enqueue({ nonsense: true });
     await expect(reviewLogo(ctx, pid, {})).rejects.toBeInstanceOf(AiError);
@@ -104,7 +114,7 @@ describe("reviewLogo", () => {
     expect(sys).toContain("feedback, not authority");
     expect(sys).toContain("a higher score means lower risk");
     expect(provider.calls[0].prompt).toContain("a bakery");
-    expect(PROMPT_VERSION).toBe("review-v2");
+    expect(PROMPT_VERSION).toBe("review-v3");
   });
 
   it("the same model name under two providers does not share a cache entry", async () => {
