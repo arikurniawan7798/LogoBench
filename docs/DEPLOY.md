@@ -173,7 +173,7 @@ COPY --from=src /src/server/package.json server/package.json
 COPY --from=src /src/web/package.json web/package.json
 RUN npm ci --omit=dev --no-audit --no-fund --workspace server --include-workspace-root=false && npm cache clean --force
 # Set after the install. Spaces run behind a proxy, hence TRUST_PROXY=1.
-ENV NODE_ENV=production DEMO_MODE=1 HOST=0.0.0.0 PORT=7860 TRUST_PROXY=1
+ENV NODE_ENV=production DEMO_MODE=1 HOST=0.0.0.0 PORT=7860 TRUST_PROXY=1 UV_THREADPOOL_SIZE=8
 COPY --from=src /src/server/src server/src
 COPY --from=src /src/server/data-static server/data-static
 COPY --from=src /src/server/tsconfig.json server/tsconfig.json

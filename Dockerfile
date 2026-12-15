@@ -24,13 +24,16 @@ COPY web/package.json web/package.json
 # Only the server workspace, without devDependencies.
 RUN npm ci --omit=dev --no-audit --no-fund --workspace server --include-workspace-root=false \
     && npm cache clean --force
+# UV_THREADPOOL_SIZE=8: renders use at most 2 libuv threads (2 render slots, one libvips thread each in demo mode),
+# so file and static I/O always find free threads.
 # Set after the install. TRUST_PROXY is deliberately NOT set here: behind a reverse proxy the platform sets it (see
 # render.yaml); on a plain `docker run` it must stay unset, or clients could choose their own rate-limit key with
 # X-Forwarded-For.
 ENV NODE_ENV=production \
     DEMO_MODE=1 \
     HOST=0.0.0.0 \
-    PORT=8080
+    PORT=8080 \
+    UV_THREADPOOL_SIZE=8
 COPY server/src server/src
 COPY server/data-static server/data-static
 COPY server/tsconfig.json server/tsconfig.json

@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ensureDemoData } from "../src/demo/boot.js";
+import { configureDemoImageSafety, resetImageSafety } from "../src/image/raster.js";
 import { BRANDS } from "../src/demo/content.js";
 
 let root: string;
@@ -37,6 +38,15 @@ describe("ensureDemoData", () => {
     await fs.mkdir(target);
     expect(await ensureDemoData(target, () => {})).toBe("seeded");
     expect((await fs.readdir(path.join(target, "projects"))).length).toBe(BRANDS.length);
+  }, 60_000);
+
+  it("the seeded logos pass the strict demo image profile", async () => {
+    configureDemoImageSafety();
+    try {
+      expect(await ensureDemoData(path.join(root, "strict"), () => {})).toBe("seeded");
+    } finally {
+      resetImageSafety();
+    }
   }, 60_000);
 
   it("keeps a non-empty dir as it is", async () => {

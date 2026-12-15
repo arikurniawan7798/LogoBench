@@ -199,21 +199,35 @@ function stripDoctype(svg: string): string {
   return svg.slice(0, start) + rest;
 }
 
-/**
- * Complexity caps, checked on the sanitized tree before anything renders it. A tiny SVG can still be very expensive for
- * the renderer (librsvg): 14 nested groups of 4 <use> each is 1.7 KB but 4^14 shapes, and kept a worker busy for ~15 s.
- * Ordinary logos are far below these numbers.
- */
-export const SVG_LIMITS = {
+export type SvgLimits = {
   /** Elements in the document. */
-  maxElements: 5_000,
+  maxElements: number;
   /** <use> elements in the document. */
-  maxUse: 50,
+  maxUse: number;
   /** Elements after expanding every same-document reference (<use href>, url(#...)), counted with repetition. */
-  maxExpanded: 20_000,
+  maxExpanded: number;
   /** Length of a chain of references (a <use> pointing at a group with a <use> pointing at ...). */
-  maxRefDepth: 8,
-} as const;
+  maxRefDepth: number;
+};
+
+/**
+ * Complexity caps, checked on the sanitized tree before anything renders it. A tiny SVG can be very expensive for the
+ * renderer (librsvg): 14 nested groups of 4 <use> each is 1.7 KB but 4^14 shapes. These caps stop that kind of
+ * reference amplification; they do NOT bound every expensive SVG (huge paths or text, markers, filters, CSS-driven
+ * patterns can still render slowly, see SECURITY.md).
+ *
+ * Local (the default): generous, so real exports (icon sprites, radial ornaments, Illustrator and Figma files) pass.
+ */
+export const SVG_LIMITS_LOCAL: SvgLimits = Object.freeze({ maxElements: 50_000, maxUse: 1_000, maxExpanded: 500_000, maxRefDepth: 8 });
+/** Demo: strict. The public demo accepts no uploads, so this only ever applies to its own seeded logos. */
+export const SVG_LIMITS_DEMO: SvgLimits = Object.freeze({ maxElements: 5_000, maxUse: 50, maxExpanded: 20_000, maxRefDepth: 8 });
+
+let active: SvgLimits = SVG_LIMITS_LOCAL;
+/** Limits sanitizeSvg uses by default (process-wide; the demo switches to SVG_LIMITS_DEMO at startup). */
+export const activeSvgLimits = (): SvgLimits => active;
+export function setSvgLimits(limits: SvgLimits): void {
+  active = limits;
+}
 
 /** Thrown when an SVG is too complex to render safely. Message is client-safe. */
 export class SvgLimitError extends Error {
@@ -241,8 +255,8 @@ function refsOf(attrs: Record<string, string> | undefined): string[] {
   return out;
 }
 
-/** Enforces SVG_LIMITS on a (sanitized) preserveOrder tree. Throws SvgLimitError. */
-function checkComplexity(roots: Node[]): void {
+/** Enforces `L` on a (sanitized) preserveOrder tree. Throws SvgLimitError. */
+function checkComplexity(roots: Node[], L: SvgLimits): void {
   type El = { tag: string; attrs?: Record<string, string>; children: El[] };
   const byId = new Map<string, El>();
   let elements = 0;
@@ -253,8 +267,8 @@ function checkComplexity(roots: Node[]): void {
       const key = Object.keys(node).find((k) => k !== ":@")!;
       if (key.startsWith("#")) continue;
       const tag = key.toLowerCase().replace(/^.*:/, "");
-      if (++elements > SVG_LIMITS.maxElements) throw new SvgLimitError(`more than ${SVG_LIMITS.maxElements} elements`);
-      if (tag === "use" && ++uses > SVG_LIMITS.maxUse) throw new SvgLimitError(`more than ${SVG_LIMITS.maxUse} <use> elements`);
+      if (++elements > L.maxElements) throw new SvgLimitError(`more than ${L.maxElements} elements`);
+      if (tag === "use" && ++uses > L.maxUse) throw new SvgLimitError(`more than ${L.maxUse} <use> elements`);
       const el: El = { tag, attrs: node[":@"], children: toEl(node[key] as Node[]) };
       const id = el.attrs?.[`${ATTR}id`];
       if (id !== undefined && !byId.has(String(id))) byId.set(String(id), el);
@@ -286,8 +300,8 @@ function checkComplexity(roots: Node[]): void {
       cost += r.cost;
       depth = Math.max(depth, r.depth + 1);
     }
-    if (depth > SVG_LIMITS.maxRefDepth) throw new SvgLimitError(`references nested deeper than ${SVG_LIMITS.maxRefDepth} levels`);
-    if (cost > SVG_LIMITS.maxExpanded) throw new SvgLimitError(`over ${SVG_LIMITS.maxExpanded} shapes once repeated copies are expanded`);
+    if (depth > L.maxRefDepth) throw new SvgLimitError(`references nested deeper than ${L.maxRefDepth} levels`);
+    if (cost > L.maxExpanded) throw new SvgLimitError(`over ${L.maxExpanded} shapes once repeated copies are expanded`);
     active.delete(el);
     const result = { cost, depth };
     memo.set(el, result);
@@ -297,7 +311,7 @@ function checkComplexity(roots: Node[]): void {
 }
 
 /** Sanitizes an SVG document; throws if it is not a parseable SVG (SvgDtdError for a DOCTYPE we refuse). */
-export function sanitizeSvg(svg: string): string {
+export function sanitizeSvg(svg: string, limits: SvgLimits = active): string {
   const input = stripDoctype(svg.replace(/^﻿/, ""));
   const tree = parser.parse(input) as Node[];
   const cleaned = cleanNodes(tree);
@@ -305,6 +319,6 @@ export function sanitizeSvg(svg: string): string {
   if (roots.length !== 1 || Object.keys(roots[0])[0].toLowerCase().replace(/^.*:/, "") !== "svg") {
     throw new Error("Not an SVG document");
   }
-  checkComplexity(roots);
+  checkComplexity(roots, limits);
   return builder.build(roots) as string;
 }

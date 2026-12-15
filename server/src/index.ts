@@ -3,6 +3,7 @@ import path from "node:path";
 import { createApp } from "./app.js";
 import { assertBindAllowed, ConfigError, loadConfig, repoRoot, type Config } from "./config.js";
 import { ensureDemoData } from "./demo/boot.js";
+import { configureDemoImageSafety } from "./image/raster.js";
 
 let config: Config;
 try {
@@ -15,6 +16,7 @@ try {
 }
 const { port, host, demo } = config;
 if (!demo && process.env.ALLOWED_HOSTS) console.warn("ALLOWED_HOSTS is ignored outside DEMO_MODE.");
+if (demo) configureDemoImageSafety();
 
 // `--serve-web` (used by the root `npm start`) serves the built web app from web/dist.
 let webDir: string | undefined;

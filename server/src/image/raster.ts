@@ -1,17 +1,44 @@
 import sharp from "sharp";
 import { HttpError } from "../errors.js";
+import { setSvgLimits, SVG_LIMITS_DEMO, SVG_LIMITS_LOCAL } from "../svg.js";
 
 const DEFAULT_MAX = 1024;
-/** Decoder caps for untrusted images (uploads and stored logos): pixel count and wall-clock processing time. */
+/** Decoder caps for untrusted images (uploads and stored logos): pixel count and processing time. */
 export const MAX_INPUT_PIXELS = 50_000_000;
-export const SHARP_TIMEOUT_SECONDS = 5;
+/** Local: long enough for a big real-world file. Demo: short (it only ever decodes its own seeded logos). */
+export const LOCAL_TIMEOUT_SECONDS = 60;
+export const DEMO_TIMEOUT_SECONDS = 5;
+let timeoutSeconds = LOCAL_TIMEOUT_SECONDS;
 
 /**
- * The one way untrusted image bytes reach sharp: input pixel limit on, and a processing timeout so a pathological file
- * cannot hold a libuv worker indefinitely (SVG complexity is also capped by sanitizeSvg before this point).
+ * The one way untrusted image bytes reach sharp: input pixel limit on, and a processing timeout. Note that the timeout
+ * is checked between libvips work units; it does not interrupt librsvg while it renders one SVG, so it does not bound
+ * a pathological SVG (see SECURITY.md). SVG reference amplification is capped earlier by sanitizeSvg.
  */
 export function decodeImage(input: Buffer, opts: { density?: number } = {}): ReturnType<typeof sharp> {
-  return sharp(input, { density: opts.density, limitInputPixels: MAX_INPUT_PIXELS }).timeout({ seconds: SHARP_TIMEOUT_SECONDS });
+  return sharp(input, { density: opts.density, limitInputPixels: MAX_INPUT_PIXELS }).timeout({ seconds: timeoutSeconds });
+}
+
+const LOCAL_SHARP = { concurrency: sharp.concurrency(), cache: sharp.cache() };
+
+/**
+ * Demo mode (called once at startup): strict SVG caps, a short decode timeout, one libvips thread per image and a small
+ * cache, so the two render slots leave the libuv threadpool (UV_THREADPOOL_SIZE=8 in the image) free for file and
+ * static I/O. Local mode never calls this.
+ */
+export function configureDemoImageSafety(): void {
+  setSvgLimits(SVG_LIMITS_DEMO);
+  timeoutSeconds = DEMO_TIMEOUT_SECONDS;
+  sharp.concurrency(1);
+  sharp.cache({ memory: 32, files: 0, items: 32 });
+}
+
+/** Back to the local defaults (tests). */
+export function resetImageSafety(): void {
+  setSvgLimits(SVG_LIMITS_LOCAL);
+  timeoutSeconds = LOCAL_TIMEOUT_SECONDS;
+  sharp.concurrency(LOCAL_SHARP.concurrency);
+  sharp.cache({ memory: LOCAL_SHARP.cache.memory.max, files: LOCAL_SHARP.cache.files.max, items: LOCAL_SHARP.cache.items.max });
 }
 
 /** Normalize any supported logo (SVG/PNG/JPG/WebP) to a PNG that fits inside maxSize x maxSize. Failures become a fixed-message 422. */
