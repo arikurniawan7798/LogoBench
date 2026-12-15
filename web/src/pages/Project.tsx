@@ -1,36 +1,32 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api, logoUrl, type ApiError, type Project as ProjectT } from "../api";
 import ErrorBanner from "../components/ErrorBanner";
 import ProjectTitle from "../components/ProjectTitle";
-import { buttonClasses, Card, cn, IconUpload, Skeleton, Spinner, TabPanel, Tabs } from "../components/ui";
+import { buttonClasses, Card, cardClasses, cn, IconUpload, Skeleton, Spinner, TabPanel, Tabs } from "../components/ui";
+import { LoadError } from "../components/LoadError";
 import { usePageTitle } from "../components/AppShell";
 import { useApiError, useToast } from "../components/toast";
 import { ACCEPT, checkFile } from "../files";
-import { href, navigate } from "../router";
+import { href, navigate, PROJECT_TABS } from "../router";
 import { DemoNote, DEMO_NOTE_ID, useDemo, useDemoLock } from "../components/demo";
 import ReviewTab from "./ReviewTab";
-import AdvancedTab from "./AdvancedTab";
-import ColorsTab from "./ColorsTab";
-import TypeTab from "./TypeTab";
-import MockupsTab from "./MockupsTab";
-import ExportTab from "./ExportTab";
-import IdentityTab from "./IdentityTab";
 
-export const TABS = [
-  { id: "review", label: "Review" },
-  { id: "advanced", label: "Advanced" },
-  { id: "colors", label: "Colors" },
-  { id: "type", label: "Type" },
-  { id: "mockups", label: "Mockups" },
-  { id: "export", label: "Export" },
-  { id: "identity", label: "Identity" },
-] as const;
+// Review is the default tab and ships with this page; the others load on first visit.
+const AdvancedTab = lazy(() => import("./AdvancedTab"));
+const ColorsTab = lazy(() => import("./ColorsTab"));
+const TypeTab = lazy(() => import("./TypeTab"));
+const MockupsTab = lazy(() => import("./MockupsTab"));
+const ExportTab = lazy(() => import("./ExportTab"));
+const IdentityTab = lazy(() => import("./IdentityTab"));
+
+export const TABS = PROJECT_TABS;
 
 export default function Project({ id, tab }: { id: string; tab: string }) {
   const [project, setProject] = useState<ProjectT | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [uploading, setUploading] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const report = useApiError();
   const toast = useToast();
   const { demo, locked } = useDemo();
@@ -53,7 +49,7 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
     return () => {
       live = false;
     };
-  }, [id, report]);
+  }, [id, report, attempt]);
 
   async function onNewVersion(e: ChangeEvent<HTMLInputElement>) {
     const input = e.currentTarget;
@@ -113,11 +109,13 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
       <div className="flex flex-col gap-6">
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
         {error ? (
-          <p>
-            <a href={href.home()}>Back to your logos</a>
-          </p>
+          error.code === "NOT_FOUND" ? (
+            <NotFoundProject />
+          ) : (
+            <LoadError what="this logo" onRetry={() => setAttempt((n) => n + 1)} />
+          )
         ) : (
-          <Skeleton label="Loading project…" lines={3} />
+          <ProjectSkeleton />
         )}
       </div>
     );
@@ -130,7 +128,14 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
       <ErrorBanner error={error} onDismiss={() => setError(null)} />
       <Card as="header" padding="none" className="flex flex-col gap-5 p-4 sm:flex-row sm:items-center sm:p-5">
         <div className="relative size-20 shrink-0 overflow-hidden rounded-xl border border-line bg-logo-canvas sm:size-24">
-          <img src={logoUrl(project.id, latest?.id)} alt={`${project.name} logo`} className="absolute inset-0 size-full object-contain p-2.5" />
+          <img
+            src={logoUrl(project.id, latest?.id)}
+            alt={`${project.name} logo`}
+            width={96}
+            height={96}
+            decoding="async"
+            className="absolute inset-0 size-full object-contain p-2.5"
+          />
         </div>
         <div className="min-w-0 flex-1">
           <ProjectTitle
@@ -194,7 +199,9 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
       </div>
 
       <TabPanel id={`panel-${active}`} labelledBy={`tab-${active}`}>
-        <TabContent tab={active} project={project} onRename={startRename} />
+        <Suspense fallback={<Skeleton label="Loading…" lines={4} />}>
+          <TabContent tab={active} project={project} onRename={startRename} />
+        </Suspense>
       </TabPanel>
     </div>
   );
@@ -228,4 +235,48 @@ function TabContent({ tab, project, onRename }: { tab: string; project: ProjectT
     default:
       return <ReviewTab key={key} projectId={projectId} />;
   }
+}
+
+/** Same footprint as the loaded header card and tab bar, so nothing jumps when the project arrives. */
+function ProjectSkeleton() {
+  return (
+    <div className="flex flex-col gap-6" role="status">
+      <span className="sr-only">Loading project…</span>
+      <div aria-hidden="true" className={cn(cardClasses, "flex flex-col gap-5 p-4 sm:flex-row sm:items-center sm:p-5")}>
+        <span className="block size-20 shrink-0 animate-pulse rounded-xl bg-muted-bg sm:size-24" />
+        <span className="flex min-w-0 flex-1 flex-col gap-2">
+          <span className="block h-8 w-1/2 max-w-64 animate-pulse rounded-md bg-muted-bg sm:h-9" />
+          <span className="block h-5 w-1/3 max-w-48 animate-pulse rounded bg-muted-bg" />
+        </span>
+        <span className="flex shrink-0 flex-col gap-1.5 sm:items-end">
+          <span className="block h-10 w-48 animate-pulse rounded-lg bg-muted-bg" />
+          <span className="block h-4 w-56 max-w-full animate-pulse rounded bg-muted-bg" />
+        </span>
+      </div>
+      <div aria-hidden="true" className="-mt-2 flex h-[2.8125rem] items-center gap-6 border-b border-line">
+        {[56, 72, 52, 40, 64].map((w) => (
+          <span key={w} className="block h-4 animate-pulse rounded bg-muted-bg" style={{ width: w }} />
+        ))}
+      </div>
+      <div aria-hidden="true" className="flex flex-col gap-3">
+        <span className="block h-7 w-32 animate-pulse rounded-md bg-muted-bg" />
+        <span className="block h-4 w-full animate-pulse rounded bg-muted-bg" />
+        <span className="block h-4 w-3/5 animate-pulse rounded bg-muted-bg" />
+      </div>
+    </div>
+  );
+}
+
+function NotFoundProject() {
+  return (
+    <div className="mx-auto flex max-w-lg flex-col items-center gap-3 py-10 text-center">
+      <h1 className="text-xl font-semibold tracking-tight text-fg">This logo is not here</h1>
+      <p className="text-[0.9375rem] leading-relaxed text-fg-muted">
+        It may have been removed, or the link is incomplete. Your other logos are still on the Logos page.
+      </p>
+      <a href={href.home()} className={buttonClasses({ variant: "primary" })}>
+        Back to your logos
+      </a>
+    </div>
+  );
 }

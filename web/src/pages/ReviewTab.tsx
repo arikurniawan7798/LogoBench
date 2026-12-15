@@ -5,7 +5,8 @@ import { BusyPanel } from "../components/loading";
 import { Badge, Button, Card, CardHeader, Chip, EmptyState, IconRefresh, IconSparkles, PageHeader, Skeleton } from "../components/ui";
 import { useApiError } from "../components/toast";
 import ScoreList from "../components/ScoreList";
-import { DemoNote, useDemoLock } from "../components/demo";
+import { DemoNote, useDemo, useDemoLock } from "../components/demo";
+import { href } from "../router";
 
 const PERSONALITY_LABELS: Record<keyof Personality, string> = {
   presence: "Presence",
@@ -27,6 +28,7 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
   const [error, setError] = useState<ApiError | null>(null);
   const report = useApiError();
   const lock = useDemoLock();
+  const { locked } = useDemo();
 
   useEffect(() => {
     let live = true;
@@ -79,8 +81,16 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
             </div>
           }
         >
-          Ask the model for a first read: five scores out of 10, each with a reason, and a sketch of the brand personality the mark
-          projects.
+          <p>
+            Ask the model for a first read: five scores out of 10, each with a reason, and a sketch of the brand personality the mark
+            projects.
+          </p>
+          {!locked && (
+            <p className="mt-2 text-[0.8125rem] text-fg-subtle">
+              Needs an AI provider: a Gemini key on the server or a local Ollama model (<a href={href.settings()}>Settings</a>).
+              Colors, mockups and exports work without one.
+            </p>
+          )}
         </EmptyState>
       )}
 

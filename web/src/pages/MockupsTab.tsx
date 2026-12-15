@@ -5,6 +5,7 @@ import { Button, ButtonLink, Card, cn, Dialog, IconAlert, IconExpand, IconRefres
 import { useApiError } from "../components/toast";
 import { href } from "../router";
 import { useDemoLock } from "../components/demo";
+import { LoadError } from "../components/LoadError";
 
 type Status = "loading" | "loaded" | "error";
 
@@ -39,12 +40,14 @@ export default function MockupsTab({
   const [retries, setRetries] = useState<Record<string, number>>({});
   const [rerendering, setRerendering] = useState(false);
   const [zoom, setZoom] = useState<MockupSpec | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const opener = useRef<HTMLButtonElement | null>(null);
   const report = useApiError();
   const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
+    setSpecs(null);
     api.listMockups().then(
       (s) => live && setSpecs(s),
       (e) => {
@@ -56,7 +59,7 @@ export default function MockupsTab({
     return () => {
       live = false;
     };
-  }, [report]);
+  }, [report, attempt]);
 
   // Rendered fresh by the server on every request; the bust value forces a re-fetch after a new version, a rename,
   // or Re-render (colors/type changes).
@@ -133,6 +136,7 @@ export default function MockupsTab({
       />
 
       {specs === null && <Skeleton label="Loading mockups…" lines={4} variant="cards" />}
+      {specs?.length === 0 && error && <LoadError what="the mockup list" onRetry={() => setAttempt((n) => n + 1)} />}
 
       {!!specs?.length && (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4" aria-label="Mockups">
@@ -178,6 +182,7 @@ export default function MockupsTab({
                         alt={`${m.label} mockup`}
                         width={m.width}
                         height={m.height}
+                        loading="lazy"
                         decoding="async"
                         className={cn(
                           "absolute inset-0 size-full object-contain drop-shadow-sm transition-[opacity,transform] duration-200 group-hover:scale-[1.02]",
@@ -187,7 +192,7 @@ export default function MockupsTab({
                         onError={() => set(m.kind, "error")}
                       />
                       <span
-                        className="absolute right-2 top-2 grid size-8 place-items-center rounded-lg bg-surface/90 text-fg-muted opacity-0 shadow-sm ring-1 ring-line transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                        className="absolute right-2 top-2 grid size-8 place-items-center rounded-lg bg-surface/90 text-fg-muted opacity-0 shadow-sm ring-1 ring-line transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
                         aria-hidden="true"
                       >
                         <IconExpand className="size-4" />

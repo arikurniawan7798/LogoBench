@@ -5,6 +5,7 @@ import { BusyPanel } from "../components/loading";
 import { Button, Callout, Card, CardHeader, IconSparkles, Input, PageHeader, Skeleton } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
 import { DemoNote, useDemo, useDemoLock } from "../components/demo";
+import { LoadError } from "../components/LoadError";
 
 const ROLES = [
   { key: "heading", label: "Heading" },
@@ -46,6 +47,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState<"save" | "suggest" | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [notice, setNotice] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
@@ -60,6 +62,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
   useEffect(() => {
     let live = true;
     setSys(null);
+    setError(null);
     api.getType(projectId).then(
       (t) => live && adopt(t),
       (e) => live && setError(report(e)),
@@ -67,7 +70,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
     return () => {
       live = false;
     };
-  }, [projectId, report]);
+  }, [projectId, report, attempt]);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -116,7 +119,11 @@ export default function TypeTab({ projectId }: { projectId: string }) {
     return (
       <div className="flex flex-col gap-6">
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
-        {!error && <Skeleton label="Loading type…" lines={4} />}
+        {error ? (
+          <LoadError what="the type system" onRetry={() => setAttempt((n) => n + 1)} />
+        ) : (
+          <Skeleton label="Loading type…" lines={4} />
+        )}
       </div>
     );
   }

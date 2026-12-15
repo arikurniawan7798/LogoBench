@@ -196,8 +196,19 @@ export default function FormsPage() {
       ) : (
         <>
           {templates.length === 0 ? (
-            <EmptyState icon={<IconForms />} title="No templates yet">
-              Start one with the questions you usually ask a client before a logo job.
+            <EmptyState
+              icon={<IconForms />}
+              title="No templates yet"
+              action={
+                !draft && (
+                  <Button variant="primary" onClick={startNew} icon={<IconPlus className="size-4" />} {...lock}>
+                    Create your first template
+                  </Button>
+                )
+              }
+            >
+              Start one with the questions you usually ask a client before a logo job. Filled in on a logo&rsquo;s Advanced tab, the
+              answers become part of the brief the model reads.
             </EmptyState>
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Templates">

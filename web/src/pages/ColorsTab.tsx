@@ -5,6 +5,7 @@ import { BusyPanel } from "../components/loading";
 import { Button, Callout, Card, CardHeader, cn, IconPencil, IconSparkles, Input, PageHeader, Skeleton } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
 import { DemoNote, useDemoLock } from "../components/demo";
+import { LoadError } from "../components/LoadError";
 import { contrastRatio, HEX_RE, inkOn, luminance, makeSwatch, safeHex } from "../color";
 
 type Slot = { key: string; label: string; role: "main" | "support" | "neutral"; index: number; swatch: Swatch };
@@ -40,6 +41,7 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
   const [invalid, setInvalid] = useState(false);
   const [busy, setBusy] = useState<"save" | "suggest" | null>(null);
   const [notice, setNotice] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
@@ -56,7 +58,7 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
     return () => {
       live = false;
     };
-  }, [projectId, report]);
+  }, [projectId, report, attempt]);
 
   function startEdit(slot: Slot) {
     setEditing(slot.key);
@@ -114,7 +116,11 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
     return (
       <div className="flex flex-col gap-6">
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
-        {!error && <Skeleton label="Loading colors…" lines={4} variant="cards" />}
+        {error ? (
+          <LoadError what="the colors" onRetry={() => setAttempt((n) => n + 1)} />
+        ) : (
+          <Skeleton label="Loading colors…" lines={4} variant="cards" />
+        )}
       </div>
     );
   }
@@ -270,30 +276,36 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
             { bg: dark, ink: light, label: "On dark" },
           ].map((v) => {
             const ratio = contrastRatio(main, v.bg);
+            const verdict = ratio >= 4.5 ? "meets AA for text" : ratio >= 3 ? "AA for large text only" : "below AA";
             return (
-              <div key={v.label} className="flex flex-col gap-3 rounded-xl p-5 ring-1 ring-line ring-inset" style={{ background: v.bg, color: v.ink }}>
-                <p className="text-xs font-semibold uppercase tracking-wider opacity-70">{v.label}</p>
-                <p className="text-xl font-semibold tracking-tight">Fresh from the bench</p>
-                <p className="text-sm leading-6">
-                  Body text in your neutral, with{" "}
-                  <a
-                    href="#preview-title"
-                    className="font-medium underline underline-offset-2"
-                    style={{ color: main }}
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    a link in the main color
-                  </a>
-                  .
-                </p>
-                <span className="inline-flex w-fit rounded-lg px-4 py-2 text-sm font-semibold" style={{ background: main, color: inkOn(main) }}>
-                  Primary button
-                </span>
-                <p className="text-xs opacity-80">
-                  Main on this background: {ratio.toFixed(1)}:1{" "}
-                  {ratio >= 4.5 ? "(meets AA for text)" : ratio >= 3 ? "(AA for large text only)" : "(below AA)"}
-                </p>
-              </div>
+              <figure key={v.label} className="flex flex-col gap-2">
+                {/* A picture of your palette in use: it shows your colours as they are, readable or not, so it is
+                    exposed as one image with a description; the contrast verdict is in the caption below. */}
+                <div
+                  role="img"
+                  aria-label={`${v.label}: a heading, body text, a link and a button in your colors, with the main color ${main} on ${v.bg}.`}
+                  className="flex flex-col gap-3 rounded-xl p-5 ring-1 ring-line ring-inset"
+                  style={{ background: v.bg, color: v.ink }}
+                >
+                  <p className="text-xl font-semibold tracking-tight">Fresh from the bench</p>
+                  <p className="text-sm leading-6">
+                    Body text in your neutral, with{" "}
+                    <span className="font-medium underline underline-offset-2" style={{ color: main }}>
+                      a link in the main color
+                    </span>
+                    .
+                  </p>
+                  <span className="inline-flex w-fit rounded-lg px-4 py-2 text-sm font-semibold" style={{ background: main, color: inkOn(main) }}>
+                    Primary button
+                  </span>
+                </div>
+                <figcaption className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-fg-muted">
+                  <span className="font-semibold uppercase tracking-wider text-fg-subtle">{v.label}</span>
+                  <span>
+                    Main on this background: <span className="font-medium tabular-nums text-fg">{ratio.toFixed(1)}:1</span> ({verdict})
+                  </span>
+                </figcaption>
+              </figure>
             );
           })}
         </div>

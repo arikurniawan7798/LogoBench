@@ -330,7 +330,9 @@ function BackgroundTool() {
             <img
               src={preview.url}
               alt={`Generated background, ${preview.w} by ${preview.h} pixels`}
-              className="max-h-80 max-w-full rounded-md object-contain shadow-sm ring-1 ring-black/5"
+              width={preview.w}
+              height={preview.h}
+              className="h-auto max-h-80 w-auto max-w-full rounded-md object-contain shadow-sm ring-1 ring-black/5"
             />
           </div>
           <figcaption className="text-xs text-fg-muted">

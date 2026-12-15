@@ -14,12 +14,14 @@ import { BusyPanel } from "../components/loading";
 import {
   Badge,
   Button,
+  ButtonLink,
   Card,
   CardHeader,
   cn,
   EmptyState,
   IconCompare,
   IconTrophy,
+  IconUpload,
   PageHeader,
   ScoreBar,
   Select,
@@ -31,6 +33,7 @@ import { useApiError } from "../components/toast";
 import { DIMENSION_COPY } from "../components/ScoreList";
 import { href } from "../router";
 import { DemoNote, useDemoLock } from "../components/demo";
+import { LoadError } from "../components/LoadError";
 
 const MIN = 2;
 const MAX = 3;
@@ -47,11 +50,14 @@ export default function ComparePage() {
   const [briefFrom, setBriefFrom] = useState("");
   const [briefNote, setBriefNote] = useState("");
   const [loadingBrief, setLoadingBrief] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const report = useApiError();
   const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
+    setLoadFailed(false);
     Promise.all([api.listProjects(), api.listCompares()]).then(
       ([ps, cs]) => {
         if (!live) return;
@@ -61,13 +67,14 @@ export default function ComparePage() {
       (e) => {
         if (!live) return;
         setProjects([]);
+        setLoadFailed(true);
         setError(report(e));
       },
     );
     return () => {
       live = false;
     };
-  }, [report]);
+  }, [report, attempt]);
 
   const byId = new Map((projects ?? []).map((p) => [p.id, p]));
   const nameOf = (id: string) => byId.get(id)?.name ?? "Deleted project";
@@ -172,11 +179,21 @@ export default function ComparePage() {
 
       {projects === null && <Skeleton label="Loading your logos…" lines={3} variant="cards" />}
 
-      {projects !== null && projects.length < MIN && !error && (
-        <EmptyState icon={<IconCompare />} title="Not enough logos yet">
-          Compare needs at least two logos. <a href={href.home()}>Upload another one</a>.
+      {projects !== null && projects.length < MIN && !loadFailed && (
+        <EmptyState
+          icon={<IconCompare />}
+          title={projects.length === 0 ? "No logos to compare yet" : "One more logo to go"}
+          action={
+            <ButtonLink href={href.home()} variant="primary" icon={<IconUpload className="size-4" />}>
+              {projects.length === 0 ? "Upload logos" : "Upload another logo"}
+            </ButtonLink>
+          }
+        >
+          Compare puts two or three concepts side by side against one brief.{" "}
+          {projects.length === 0 ? "Upload at least two logos first." : "You have one logo so far; upload a second concept to compare them."}
         </EmptyState>
       )}
+      {loadFailed && <LoadError what="your logos" onRetry={() => setAttempt((n) => n + 1)} />}
 
       {projects !== null && projects.length >= MIN && (
         <Card as="form" onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
@@ -200,7 +217,15 @@ export default function ComparePage() {
                       )}
                     >
                       <span className="relative block aspect-[4/3] border-b border-line bg-logo-canvas">
-                        <img src={logoUrl(p.id, latest?.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-contain p-5" />
+                        <img
+                          src={logoUrl(p.id, latest?.id)}
+                          alt=""
+                          width={240}
+                          height={180}
+                          loading="lazy"
+                          decoding="async"
+                          className="absolute inset-0 size-full object-contain p-5"
+                        />
                       </span>
                       <span className="flex items-center gap-2.5 px-3 py-2.5">
                         <input
@@ -315,7 +340,14 @@ function CompareResult({ compare, nameOf, projects }: { compare: Compare; nameOf
     <Card as="section" padding="none" className="overflow-hidden" aria-labelledby="result-title">
       <div className="flex flex-col gap-3 border-b border-line bg-accent-soft/60 p-5 sm:flex-row sm:items-start sm:p-6">
         <span className="relative size-14 shrink-0 overflow-hidden rounded-xl border border-accent-line bg-logo-canvas">
-          <img src={logoUrl(winner, lastVersionId(projects.get(winner)))} alt="" className="absolute inset-0 size-full object-contain p-1.5" />
+          <img
+            src={logoUrl(winner, lastVersionId(projects.get(winner)))}
+            alt=""
+            width={56}
+            height={56}
+            decoding="async"
+            className="absolute inset-0 size-full object-contain p-1.5"
+          />
         </span>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-accent-text">
@@ -333,7 +365,53 @@ function CompareResult({ compare, nameOf, projects }: { compare: Compare; nameOf
         </div>
       </div>
 
-      <div className="relative overflow-x-auto focus-visible:outline-offset-[-2px]" tabIndex={0} role="region" aria-label="Score table (scrolls sideways)">
+      {/* Phones: one card per logo (a 3-column table does not fit). Wider screens: the side-by-side table. */}
+      <ul className="flex flex-col divide-y divide-line sm:hidden" aria-label="Scores per logo">
+        {ids.map((id) => (
+          <li key={id} className={cn("flex flex-col gap-3 p-5", id === winner && "bg-accent-soft/30")}>
+            <div className="flex items-center gap-2.5">
+              <span className="relative size-9 shrink-0 overflow-hidden rounded-lg border border-line bg-logo-canvas">
+                <img
+                  src={logoUrl(id, lastVersionId(projects.get(id)))}
+                  alt=""
+                  width={36}
+                  height={36}
+                  decoding="async"
+                  className="absolute inset-0 size-full object-contain p-1"
+                />
+              </span>
+              <h3 className="min-w-0 flex-1 truncate font-semibold text-fg">{nameOf(id)}</h3>
+              {id === winner && <Badge tone="accent">pick</Badge>}
+              <span className={cn("text-lg font-semibold tabular-nums text-fg", id === winner && "text-accent-text")}>
+                {compare.result.totals[id] ?? "–"}
+                <span className="text-xs font-medium text-fg-subtle">/50</span>
+              </span>
+            </div>
+            <dl className="flex flex-col gap-3">
+              {DIMENSIONS.map((d) => {
+                const s = compare.result.scores[id]?.[d];
+                return (
+                  <div key={d} className="flex flex-col gap-1">
+                    <dt className="text-sm font-medium text-fg">{DIMENSION_COPY[d].label}</dt>
+                    <dd className="flex flex-col gap-1">
+                      {s ? (
+                        <>
+                          <ScoreBar score={s.score} />
+                          <span className="text-[0.8125rem] leading-5 text-fg-muted">{s.reason}</span>
+                        </>
+                      ) : (
+                        "–"
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </li>
+        ))}
+      </ul>
+
+      <div className="relative overflow-x-auto focus-visible:outline-offset-[-2px] max-sm:hidden" tabIndex={0} role="region" aria-label="Score table">
         <table className="w-full min-w-[36rem] border-collapse text-sm">
           <caption className="sr-only">Scores out of 10 per logo</caption>
           <thead>
@@ -345,7 +423,14 @@ function CompareResult({ compare, nameOf, projects }: { compare: Compare; nameOf
                 <th key={id} scope="col" className={cn("px-4 py-3 text-left align-bottom", id === winner && "bg-accent-soft/60")}>
                   <span className="flex items-center gap-2.5">
                     <span className="relative size-9 shrink-0 overflow-hidden rounded-lg border border-line bg-logo-canvas">
-                      <img src={logoUrl(id, lastVersionId(projects.get(id)))} alt="" className="absolute inset-0 size-full object-contain p-1" />
+                      <img
+                        src={logoUrl(id, lastVersionId(projects.get(id)))}
+                        alt=""
+                        width={36}
+                        height={36}
+                        decoding="async"
+                        className="absolute inset-0 size-full object-contain p-1"
+                      />
                     </span>
                     <span className="min-w-0 font-semibold text-fg">{nameOf(id)}</span>
                     {id === winner && <Badge tone="accent">pick</Badge>}

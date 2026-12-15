@@ -18,6 +18,7 @@ import {
   Card,
   CardHeader,
   cn,
+  EmptyState,
   IconCheck,
   IconChevronRight,
   IconForms,
@@ -42,7 +43,9 @@ const PRIORITIES: { id: Priority; label: string }[] = [
 
 export default function AdvancedTab({ projectId }: { projectId: string }) {
   const [result, setResult] = useState<{ data: AdvancedResult; cached: boolean; createdAt?: string } | null>(null);
+  const [checked, setChecked] = useState(false);
   const [running, setRunning] = useState(false);
+  const { locked } = useDemo();
   const [error, setError] = useState<ApiError | null>(null);
   const report = useApiError();
   const lock = useDemoLock();
@@ -51,12 +54,18 @@ export default function AdvancedTab({ projectId }: { projectId: string }) {
   useEffect(() => {
     let live = true;
     setResult(null);
+    setChecked(false);
     setError(null);
     api.getAdvancedReview(projectId).then(
       (r) => {
         if (live && r) setResult((cur) => cur ?? { data: r.result, cached: r.cached, createdAt: r.createdAt });
+        if (live) setChecked(true);
       },
-      (e) => live && setError(report(e)),
+      (e) => {
+        if (!live) return;
+        setChecked(true);
+        setError(report(e));
+      },
     );
     return () => {
       live = false;
@@ -122,6 +131,15 @@ export default function AdvancedTab({ projectId }: { projectId: string }) {
       />
 
       <BusyPanel active={running} message="Asking the model for an advanced review against your brief…" />
+
+      {!checked && !result && <Skeleton label="Loading advanced review…" lines={3} />}
+      {checked && !result && !running && (
+        <EmptyState titleAs="h3" icon={<IconSparkles />} title="No advanced review yet">
+          Run one to get prioritized fixes, a pre-delivery checklist and presentation ideas, read against the brief above, plus a
+          designed PDF report you can send to the client.{" "}
+          {!locked && "It needs an AI provider (a Gemini key on the server or a local Ollama model, see Settings)."}
+        </EmptyState>
+      )}
 
       {result && <AdvancedResultView projectId={projectId} r={result.data} />}
     </div>
