@@ -78,6 +78,34 @@ describe("loadConfig in demo mode", () => {
   });
 });
 
+describe("startup errors", () => {
+  it("never echo the offending value (it may come from .env)", () => {
+    const secretish = "s3cr3t-value";
+    for (const vars of [
+      { DEMO_MODE: "1", ALLOWED_HOSTS: `${secretish} x` },
+      { TRUST_PROXY: secretish },
+      { DEMO_MODE: "1", DEMO_REPO_URL: `http://${secretish}` },
+    ]) {
+      let message = "";
+      try {
+        loadConfig(env(vars));
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message, JSON.stringify(vars)).not.toBe("");
+      expect(message).not.toContain(secretish);
+    }
+    let bind = "";
+    try {
+      assertBindAllowed(loadConfig(env({ HOST: "10.9.8.7" })));
+    } catch (e) {
+      bind = (e as Error).message;
+    }
+    expect(bind).toMatch(/^Binding to a non-loopback address is only allowed in DEMO_MODE: LogoBench has no login/);
+    expect(bind).not.toContain("10.9.8.7");
+  });
+});
+
 describe("binding", () => {
   it("recognizes loopback addresses", () => {
     for (const h of ["127.0.0.1", "127.1.2.3", "::1", "localhost"]) expect(isLoopbackHost(h), h).toBe(true);

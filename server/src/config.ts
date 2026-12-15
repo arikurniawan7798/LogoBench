@@ -9,7 +9,7 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const isDemoValue = (v: string | undefined): boolean => /^(1|true)$/i.test((v ?? "").trim());
 
 // The read-only public demo never reads .env (it must never pick up a GEMINI_API_KEY from a file next to the code).
-if (!isDemoValue(process.env.DEMO_MODE)) dotenv.config({ path: path.join(repoRoot, ".env") });
+if (!isDemoValue(process.env.DEMO_MODE)) dotenv.config({ path: path.join(repoRoot, ".env"), quiet: true });
 
 /** Current free-tier Gemini vision "flash" model; override via settings. */
 export const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
@@ -21,7 +21,7 @@ export const DEFAULT_OLLAMA_URL = "http://localhost:11434";
 /** Linked from the demo banner ("Get the source on GitHub"); override with DEMO_REPO_URL. */
 export const DEFAULT_REPO_URL = "https://github.com/arikurniawan7798/LogoBench";
 
-/** A configuration value that makes the server refuse to start (the message is shown as is). */
+/** A configuration value that makes the server refuse to start. Messages never echo values (they may come from .env). */
 export class ConfigError extends Error {
   constructor(message: string) {
     super(message);
@@ -57,7 +57,7 @@ function parseAllowedHosts(raw: string | undefined): string[] {
     if (!name) continue;
     if (!HOST_PATTERN_RE.test(name)) {
       throw new ConfigError(
-        `ALLOWED_HOSTS: "${part.trim()}" is not a host name. Use exact names like demo.example.com or one leading wildcard like *.onrender.com (no scheme, port or trailing dot).`,
+        `ALLOWED_HOSTS: entry ${out.length + 1} is not a host name. Use exact names like demo.example.com or one leading wildcard like *.onrender.com (no scheme, port or trailing dot).`,
       );
     }
     out.push(name);
@@ -80,7 +80,7 @@ function platformHosts(env: NodeJS.ProcessEnv): string[] {
 function parseTrustProxy(raw: string | undefined): number | false {
   const v = (raw ?? "").trim();
   if (!v) return false;
-  if (!/^\d{1,2}$/.test(v) || Number(v) > 10) throw new ConfigError(`TRUST_PROXY must be a number of proxy hops between 0 and 10 (got "${v}").`);
+  if (!/^\d{1,2}$/.test(v) || Number(v) > 10) throw new ConfigError("TRUST_PROXY must be a number of proxy hops between 0 and 10.");
   return Number(v) || false;
 }
 
@@ -91,9 +91,9 @@ function parseRepoUrl(raw: string | undefined): string {
   try {
     url = new URL(v);
   } catch {
-    throw new ConfigError(`DEMO_REPO_URL must be an https:// URL (got "${v}").`);
+    throw new ConfigError("DEMO_REPO_URL must be an https:// URL.");
   }
-  if (url.protocol !== "https:") throw new ConfigError(`DEMO_REPO_URL must be an https:// URL (got "${v}").`);
+  if (url.protocol !== "https:") throw new ConfigError("DEMO_REPO_URL must be an https:// URL.");
   return url.href;
 }
 
@@ -129,7 +129,7 @@ export function isLoopbackHost(host: string): boolean {
 export function assertBindAllowed(config: Pick<Config, "host" | "demo">): void {
   if (!config.demo && !isLoopbackHost(config.host)) {
     throw new ConfigError(
-      `Binding to a non-loopback address is only allowed in DEMO_MODE: LogoBench has no login. HOST is "${config.host}"; unset it to listen on 127.0.0.1.`,
+      "Binding to a non-loopback address is only allowed in DEMO_MODE: LogoBench has no login. Unset HOST to listen on 127.0.0.1.",
     );
   }
 }
