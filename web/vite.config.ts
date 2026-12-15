@@ -15,5 +15,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    // Typing-heavy component tests take 4-6 s on a busy Windows machine when all files run in parallel.
+    testTimeout: 15_000,
   },
 });

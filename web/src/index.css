@@ -199,6 +199,11 @@
     outline-offset: 2px;
   }
 
+  /* Headings receive focus programmatically after navigation (AppShell); they are not controls, so no ring. */
+  h1[tabindex="-1"]:focus {
+    outline: none;
+  }
+
   ::selection {
     background: color-mix(in oklab, var(--lb-accent) 28%, transparent);
   }

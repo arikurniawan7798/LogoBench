@@ -1,15 +1,25 @@
-import { useEffect } from "react";
-import { href, useRoute, type Route } from "./router";
+import { lazy, Suspense, useEffect } from "react";
+import { parseHash, useRoute, type Route } from "./router";
 import Home from "./pages/Home";
-import Project from "./pages/Project";
-import Settings from "./pages/Settings";
-import ComparePage from "./pages/ComparePage";
-import FormsPage from "./pages/FormsPage";
-import ToolsPage from "./pages/ToolsPage";
 import { ToastProvider } from "./components/toast";
 import { AppShell } from "./components/AppShell";
 import { DemoProvider } from "./components/demo";
-import { ButtonLink, EmptyState, IconLogos } from "./components/ui";
+import { RouteErrorBoundary } from "./components/ErrorBoundary";
+import { ShortcutsProvider } from "./components/Shortcuts";
+import { Skeleton } from "./components/ui";
+
+// Home is the landing page and ships in the main bundle; every other page is its own chunk, fetched on first visit.
+const loadProject = () => import("./pages/Project");
+const Project = lazy(loadProject);
+const Settings = lazy(() => import("./pages/Settings"));
+const ComparePage = lazy(() => import("./pages/ComparePage"));
+const FormsPage = lazy(() => import("./pages/FormsPage"));
+const ToolsPage = lazy(() => import("./pages/ToolsPage"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+
+// A deep link to a project starts downloading its chunk right away, alongside the server's mode check, instead of
+// after it (the lazy() above reuses this same request).
+if (typeof window !== "undefined" && parseHash(window.location.hash).page === "project") void loadProject().catch(() => {});
 
 function Page({ route }: { route: Route }) {
   switch (route.page) {
@@ -26,22 +36,11 @@ function Page({ route }: { route: Route }) {
     case "tools":
       return <ToolsPage />;
     default:
-      return (
-        <EmptyState
-          titleAs="h1"
-          icon={<IconLogos />}
-          title={<span className="text-lg">Page not found</span>}
-          action={
-            <ButtonLink href={href.home()} variant="primary">
-              Back to your logos
-            </ButtonLink>
-          }
-        >
-          That address does not match any page in LogoBench.
-        </EmptyState>
-      );
+      return <NotFound />;
   }
 }
+
+const routeKey = (r: Route) => (r.page === "project" ? `project/${r.id}/${r.tab}` : r.page);
 
 export default function App() {
   const route = useRoute();
@@ -53,9 +52,15 @@ export default function App() {
   return (
     <DemoProvider>
       <ToastProvider>
-        <AppShell route={route}>
-          <Page route={route} />
-        </AppShell>
+        <ShortcutsProvider route={route}>
+          <AppShell route={route}>
+            <RouteErrorBoundary resetKey={routeKey(route)}>
+              <Suspense fallback={<Skeleton label="Loading page…" lines={4} />}>
+                <Page route={route} />
+              </Suspense>
+            </RouteErrorBoundary>
+          </AppShell>
+        </ShortcutsProvider>
       </ToastProvider>
     </DemoProvider>
   );

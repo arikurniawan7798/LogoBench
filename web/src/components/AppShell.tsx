@@ -9,10 +9,13 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { href, type Route } from "../router";
+import { href, PROJECT_TABS, type Route } from "../router";
 import ThemeSwitch from "./ThemeSwitch";
 import { DemoBanner, useDemo } from "./demo";
 import { GlobalProgress } from "./loading";
+import { announce } from "./announcer";
+import { ConnectionBanner } from "./ConnectionBanner";
+import { ShortcutsButton } from "./Shortcuts";
 import { cn } from "./ui/cn";
 import { buttonClasses } from "./ui/Button";
 import {
@@ -59,6 +62,71 @@ export function usePageTitle(title: string | null | undefined) {
     set(title ?? null);
     return () => set(null);
   }, [set, title]);
+}
+
+/** "Harbor & Co. · Mockups – LogoBench", "Compare – LogoBench". */
+export function documentTitle(route: Route, title: string | null): string {
+  if (route.page === "project") {
+    const tab = PROJECT_TABS.find((t) => t.id === route.tab)?.label ?? "Review";
+    return `${title ? `${title} · ` : ""}${tab} – LogoBench`;
+  }
+  return `${title ?? LABELS[route.page]} – LogoBench`;
+}
+
+/** The page's h1, ignoring one React has hidden while the next page loads (Suspense keeps it mounted, display: none). */
+function visibleHeading(main: HTMLElement): HTMLElement | null {
+  for (const h of Array.from(main.querySelectorAll<HTMLElement>("h1"))) {
+    if (!h.closest('[hidden], [style*="display: none"]')) return h;
+  }
+  return null;
+}
+
+/** Same page (a project's tabs count as one page): no focus move, the tab bar keeps focus. */
+const pageKey = (r: Route) => (r.page === "project" ? `project/${r.id}` : r.page);
+
+/**
+ * After navigating to another page, move focus to its h1 (once it has rendered) and announce the new title, so
+ * keyboard and screen-reader users land at the top of the new content. Never on the first load, never on a tab
+ * switch, and never away from a control the user has focused inside the page meanwhile.
+ */
+function useRouteFocus(route: Route) {
+  const key = pageKey(route);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const main = document.getElementById("main");
+    if (!main) return;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      observer.disconnect();
+      clearTimeout(timer);
+      const active = document.activeElement;
+      const free = !active || active === document.body || active === main || !main.contains(active);
+      const h1 = visibleHeading(main);
+      if (free) {
+        const target = h1 ?? main;
+        if (target !== main && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+      }
+      announce(document.title);
+    };
+    const observer = new MutationObserver(() => {
+      if (visibleHeading(main)) setTimeout(finish, 0);
+    });
+    observer.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden"] });
+    const timer = setTimeout(finish, 3000);
+    if (visibleHeading(main)) setTimeout(finish, 0);
+    return () => {
+      done = true;
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, [key]);
 }
 
 /* ---------- shell ---------- */
@@ -142,8 +210,10 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
   }
 
   useEffect(() => {
-    document.title = title ? `${title} · LogoBench` : route.page === "home" ? "LogoBench" : `${LABELS[route.page]} · LogoBench`;
-  }, [title, route.page]);
+    document.title = documentTitle(route, title);
+  }, [title, route]);
+
+  useRouteFocus(route);
 
   const crumbs = useMemo(() => {
     const list: { label: string; to?: string }[] = [];
@@ -187,7 +257,7 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
         onKeyDown={trap}
         {...(open ? { role: "dialog", "aria-modal": true, "aria-label": "Menu" } : {})}
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-[min(18rem,85vw)] flex-col border-r border-line bg-surface md:sticky md:top-0 md:z-30 md:flex md:h-dvh md:w-16 md:shrink-0 lg:w-64",
+          "fixed inset-y-0 left-0 z-50 w-[min(18rem,85vw)] flex-col border-r border-line bg-surface pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:sticky md:top-0 md:z-30 md:flex md:h-dvh md:w-16 md:shrink-0 lg:w-64",
           open ? "flex animate-drawer-in shadow-pop md:animate-none md:shadow-none" : "hidden",
         )}
       >
@@ -204,7 +274,7 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
             <button
               type="button"
               onClick={() => close(true)}
-              className="grid size-9 place-items-center rounded-lg text-fg-muted hover:bg-accent-soft hover:text-accent-text md:hidden"
+              className="grid size-9 place-items-center rounded-lg text-fg-muted hover:bg-accent-soft hover:text-accent-text pointer-coarse:size-11 md:hidden"
               aria-label="Close menu"
             >
               <IconClose />
@@ -224,14 +294,11 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
                     title={label}
                     aria-current={current ? "page" : undefined}
                     onClick={() => {
-                      if (open) {
-                        // the drawer closes on the route change; move focus to the new page, not back to the menu button
-                        restoreFocus.current = false;
-                        setTimeout(() => document.getElementById("main")?.focus(), 0);
-                      }
+                      // the drawer closes on the route change; focus moves to the new page's heading, not the menu button
+                      if (open) restoreFocus.current = false;
                     }}
                     className={cn(
-                      "group flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium no-underline transition-colors md:max-lg:justify-center md:max-lg:px-0",
+                      "group flex h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:h-11 text-sm font-medium no-underline transition-colors md:max-lg:justify-center md:max-lg:px-0",
                       current ? "bg-accent-soft text-accent-text" : "text-fg-muted hover:bg-accent-soft hover:text-accent-text",
                     )}
                   >
@@ -246,6 +313,7 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-line p-3 md:max-lg:px-2">
           <ThemeSwitch />
+          <ShortcutsButton />
           <div
             className="flex items-center gap-2.5 rounded-lg px-2 py-1 md:max-lg:justify-center md:max-lg:px-0"
             title={status.title}
@@ -265,12 +333,12 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
       </aside>
 
       <div className="flex min-h-dvh min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-md supports-[backdrop-filter]:bg-canvas/70">
+        <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 pt-[env(safe-area-inset-top)] backdrop-blur-md supports-[backdrop-filter]:bg-canvas/70 [@media(max-height:30rem)]:static">
           <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:px-6 lg:px-8">
             <button
               ref={menuRef}
               type="button"
-              className="-ml-1.5 grid size-9 place-items-center rounded-lg text-fg-muted hover:bg-accent-soft hover:text-accent-text md:hidden"
+              className="-ml-1.5 grid size-9 place-items-center rounded-lg text-fg-muted hover:bg-accent-soft hover:text-accent-text pointer-coarse:size-11 md:hidden"
               aria-label="Open menu"
               aria-expanded={open}
               aria-controls="app-sidebar"
@@ -311,6 +379,7 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
           </div>
         </header>
 
+        <ConnectionBanner />
         <DemoBanner />
 
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
