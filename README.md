@@ -193,9 +193,12 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 - **Prompt-injection fencing**: the brief and filled forms are wrapped in `<brief>` tags and described to the model as
   data; text inside the logo image is declared content, never instructions; personality notes fed into the type prompt
   are fenced, single-line and stripped of angle brackets.
-- **Validated structured output**: the model's JSON is extracted (fence- and prose-tolerant), validated with zod and
-  retried once on invalid output; color and type answers are checked per field (only extracted hex values and curated
-  font names are accepted) with deterministic fallbacks.
+- **Validated structured output**: each request's zod schema is sent as a JSON Schema (Gemini `responseJsonSchema`,
+  Ollama `format`) so the model is constrained to the exact shape, and every system prompt also shows that shape
+  (falls back to plain JSON mode if a provider rejects the schema). The reply is still extracted (fence- and
+  prose-tolerant) and validated with zod, and retried once with a corrective hint naming the first validation issue;
+  color and type answers are checked per field (only extracted hex values and curated font names are accepted) with
+  deterministic fallbacks.
 - **Rate limits and outages**: exponential backoff for 429 and 503 responses that honors the server's retry hint
   (`Retry-After` or Gemini's `RetryInfo`), but fails fast with the wait time when it asks for more than 20 seconds.
 - **Review cache and in-flight dedupe**: repeat reviews are served from disk, and simultaneous identical review or
