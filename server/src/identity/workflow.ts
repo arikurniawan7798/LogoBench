@@ -17,7 +17,7 @@ import { buildIdentityZip, renderProjectMockups } from "./bundle.js";
 
 export const STEPS = ["review", "colors", "type", "mockups", "identity"] as const;
 export type StepName = (typeof STEPS)[number];
-export type StepError = { code: string; message: string };
+export type StepError = { code: string; message: string; resetsAt?: string };
 export type StepResult = { step: StepName; status: "ok" | "failed" | "skipped"; error?: StepError; note?: string };
 export type StepEvent =
   | { type: "start"; step: StepName }
@@ -36,7 +36,7 @@ export const isCreateIdentityRunning = (ctx: AppContext, projectId: string) => r
 
 /** Client-safe {code, message}; never includes provider internals or keys. */
 export function stepError(e: unknown): StepError {
-  if (e instanceof AiError) return { code: e.code, message: aiMessage(e) };
+  if (e instanceof AiError) return { code: e.code, message: aiMessage(e), ...(e.resetsAt ? { resetsAt: e.resetsAt } : {}) };
   if (e instanceof HttpError) return { code: e.status === 422 ? "BAD_INPUT" : "FAILED", message: e.message };
   if (e instanceof NotFoundError) return { code: "NOT_FOUND", message: e.message };
   console.error(e);

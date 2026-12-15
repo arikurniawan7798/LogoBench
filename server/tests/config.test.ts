@@ -17,6 +17,11 @@ describe("loadConfig defaults (no demo variables)", () => {
     expect(path.basename(c.dataDir)).toBe("data");
   });
 
+  it("reads the OpenAI-compatible key and Cloudflare credentials outside demo mode (trimmed)", () => {
+    const c = loadConfig(env({ OPENAI_COMPAT_API_KEY: " a ", CLOUDFLARE_ACCOUNT_ID: "b", CLOUDFLARE_API_TOKEN: "c" }));
+    expect([c.openaiKey, c.cloudflareAccountId, c.cloudflareToken]).toEqual(["a", "b", "c"]);
+    expect(loadConfig(env({ CLOUDFLARE_API_TOKEN: "  " })).cloudflareToken).toBeUndefined();
+  });
   it("reads GEMINI_API_KEY outside demo mode", () => {
     expect(loadConfig(env({ GEMINI_API_KEY: "k" })).geminiKey).toBe("k");
   });
@@ -32,6 +37,10 @@ describe("loadConfig in demo mode", () => {
     for (const v of ["0", "false", "", "yes", "on"]) expect(loadConfig(env({ DEMO_MODE: v })).demo, v).toBe(false);
   });
 
+  it("never reads the OpenAI-compatible key or the Cloudflare credentials", () => {
+    const c = loadConfig(env({ DEMO_MODE: "1", OPENAI_COMPAT_API_KEY: "a", CLOUDFLARE_ACCOUNT_ID: "b", CLOUDFLARE_API_TOKEN: "c" }));
+    expect([c.openaiKey, c.cloudflareAccountId, c.cloudflareToken]).toEqual([undefined, undefined, undefined]);
+  });
   it("never exposes a Gemini key", () => {
     expect(loadConfig(env({ DEMO_MODE: "1", GEMINI_API_KEY: "secret" })).geminiKey).toBeUndefined();
   });
