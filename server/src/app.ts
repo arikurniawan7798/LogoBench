@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "node:fs";
 import path from "node:path";
 import { Store } from "./storage.js";
 import { loadConfig } from "./config.js";
@@ -21,6 +22,7 @@ import { loadSettings } from "./settings.js";
 import { errorHandler } from "./errors.js";
 import { MAX_UPLOAD_BYTES, MAX_JSON_BYTES } from "./limits.js";
 import { hostGuard, type HostCheckOptions } from "./hostcheck.js";
+import { inlineScriptHashes, securityHeaders, spaContentSecurityPolicy } from "./security.js";
 
 export function createApp(
   deps: {
@@ -44,6 +46,8 @@ export function createApp(
     fontFetcher: deps.fontFetcher, // undefined: downloadFont uses global fetch
   };
   const app = express();
+  app.disable("x-powered-by");
+  app.use(securityHeaders());
   if (deps.hostCheck !== false) app.use(hostGuard(deps.hostCheck ?? { port: loadConfig().port }));
   app.use(express.json({ limit: ctx.limits.jsonBytes }));
   app.locals.ctx = ctx;
@@ -65,9 +69,21 @@ export function createApp(
   if (deps.webDir) {
     // Production: serve the built web app. Unknown /api paths keep their JSON 404; other GETs fall back to the SPA.
     const webDir = path.resolve(deps.webDir);
-    app.use(express.static(webDir, { index: "index.html", dotfiles: "ignore" }));
+    const indexFile = path.join(webDir, "index.html");
+    // The CSP allows exactly the inline scripts of the built page (the pre-paint theme script), hashed at startup.
+    const csp = spaContentSecurityPolicy(inlineScriptHashes(fs.readFileSync(indexFile, "utf8")));
+    app.use(
+      express.static(webDir, {
+        index: "index.html",
+        dotfiles: "ignore",
+        setHeaders: (res, file) => {
+          if (file.endsWith(".html")) res.setHeader("Content-Security-Policy", csp);
+        },
+      }),
+    );
     app.get(/^\/(?!api(\/|$)).*/, (_req, res) => {
-      res.sendFile(path.join(webDir, "index.html"));
+      res.setHeader("Content-Security-Policy", csp);
+      res.sendFile(indexFile);
     });
   }
   app.use(errorHandler);
