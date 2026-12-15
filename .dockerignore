@@ -1,0 +1,18 @@
+# Keep the build context small and free of secrets and local data.
+**/node_modules
+**/dist
+data
+data-demo
+.env
+.env.*
+!.env.example
+.git
+.github
+.superpowers
+docs
+**/*.log
+server/tests
+server/scripts
+Dockerfile
+.dockerignore
+render.yaml

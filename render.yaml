@@ -1,0 +1,30 @@
+# Render Blueprint for the LogoBench read-only public demo. See docs/DEPLOY.md before using it.
+#
+# COST: this blueprint must stay on `plan: free`. Do not select any other instance type, do not add disks,
+# databases or other services, and do not add a GEMINI_API_KEY: demo mode never calls a model.
+# After deploying, the service's page in the Render dashboard should show the "Free" instance type.
+services:
+  - type: web
+    name: logobench-demo
+    runtime: docker
+    plan: free # keep this; any other plan is billed
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: false # deploy manually, so pushes do not use build minutes unexpectedly
+    envVars:
+      # The Dockerfile already sets DEMO_MODE=1, HOST=0.0.0.0, TRUST_PROXY=1 and PORT=8080; these make it explicit.
+      # 10000 is Render's default web service port.
+      - key: PORT
+        value: "10000"
+      - key: DEMO_MODE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      # ALLOWED_HOSTS is not needed on Render: the platform announces the service's own <name>.onrender.com host
+      # name (RENDER_EXTERNAL_HOSTNAME) and the demo allows it automatically. To allow more names, add for example:
+      # - key: ALLOWED_HOSTS
+      #   value: demo.example.com          (exact names, comma-separated, or one leading wildcard: *.onrender.com)
+      # Optional: where the banner's "Get the source on GitHub" link points (https only).
+      - key: DEMO_REPO_URL
+        value: https://github.com/arikurniawan7798/LogoBench
