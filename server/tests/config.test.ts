@@ -81,7 +81,7 @@ describe("loadConfig in demo mode", () => {
 describe("startup errors", () => {
   it("never echo the offending value (it may come from .env)", () => {
     const secretish = "s3cr3t-value";
-    for (const vars of [
+    for (const vars of <Record<string, string>[]>[
       { DEMO_MODE: "1", ALLOWED_HOSTS: `${secretish} x` },
       { TRUST_PROXY: secretish },
       { DEMO_MODE: "1", DEMO_REPO_URL: `http://${secretish}` },
