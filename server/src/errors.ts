@@ -3,6 +3,7 @@ import multer from "multer";
 import { AiError } from "./ai/provider.js";
 import { NotFoundError, UnsupportedMediaError } from "./projects.js";
 import { SettingsValidationError } from "./settings.js";
+import { DemoModeError } from "./demo/guard.js";
 
 /** Typed error carrying an HTTP status and a client-safe message. */
 export class HttpError extends Error {
@@ -38,6 +39,10 @@ export function errorHandler(err: any, _req: Request, res: Response, next: NextF
     res.status(AI_STATUS[err.code]).json({
       error: { code: err.code, message: aiMessage(err), ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}) },
     });
+    return;
+  }
+  if (err instanceof DemoModeError) {
+    res.status(403).json({ error: { code: err.code, message: err.message } });
     return;
   }
   if (err instanceof HttpError) {

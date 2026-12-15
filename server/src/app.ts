@@ -22,6 +22,8 @@ import { loadSettings } from "./settings.js";
 import { errorHandler } from "./errors.js";
 import { MAX_UPLOAD_BYTES, MAX_JSON_BYTES } from "./limits.js";
 import { hostGuard, type HostCheckOptions } from "./hostcheck.js";
+import { DEMO_RATE_LIMITS, rateLimit, type RateLimitOptions } from "./ratelimit.js";
+import { DemoDisabledProvider, demoReadOnly, DEMO_JSON_BYTES, DEMO_UPLOAD_BYTES } from "./demo/guard.js";
 import { inlineScriptHashes, securityHeaders, spaContentSecurityPolicy } from "./security.js";
 
 export function createApp(
@@ -33,26 +35,58 @@ export function createApp(
     webDir?: string;
     /** Host/Origin guard (see hostcheck.ts). Default: strict on the configured port. `false` only in tests. */
     hostCheck?: HostCheckOptions | false;
+    /** Read-only public demo (DEMO_MODE). Default: from the environment. */
+    demo?: boolean;
+    /** Demo banner source link (DEMO_REPO_URL). Default: from the environment. */
+    repoUrl?: string;
+    /** Per-IP rate limits. Default: DEMO_RATE_LIMITS in demo mode, off otherwise. */
+    rateLimit?: RateLimitOptions | false;
+    /** Express "trust proxy" hop count (TRUST_PROXY). Default: off. */
+    trustProxy?: number | false;
+    /** Health answers 503 {ok:false, seeding:true} until this returns true (the demo seeds its data at boot). */
+    ready?: () => boolean;
   } = {},
 ) {
+  const demo = deps.demo ?? loadConfig().demo;
   const store = new Store(deps.dataDir ?? loadConfig().dataDir);
+  const uploadBytes = deps.limits?.uploadBytes ?? MAX_UPLOAD_BYTES;
+  const jsonBytes = deps.limits?.jsonBytes ?? MAX_JSON_BYTES;
   const ctx: AppContext = {
     store,
-    // Settings are re-read on every call so changes apply without a restart; an injected provider wins (tests).
+    // Demo: never a real model, whatever is injected, configured or in the environment (no settings or key is read).
+    // Otherwise settings are re-read on every call so changes apply without a restart; an injected provider wins (tests).
     // With no key the Gemini adapter throws AiError NO_KEY before any network call.
-    getProvider: async () => deps.provider ?? createProvider(await loadSettings(store)),
+    getProvider: demo
+      ? async () => new DemoDisabledProvider()
+      : async () => deps.provider ?? createProvider(await loadSettings(store)),
     projects: projectService,
-    limits: { uploadBytes: deps.limits?.uploadBytes ?? MAX_UPLOAD_BYTES, jsonBytes: deps.limits?.jsonBytes ?? MAX_JSON_BYTES },
+    limits: demo
+      ? { uploadBytes: Math.min(uploadBytes, DEMO_UPLOAD_BYTES), jsonBytes: Math.min(jsonBytes, DEMO_JSON_BYTES) }
+      : { uploadBytes, jsonBytes },
     fontFetcher: deps.fontFetcher, // undefined: downloadFont uses global fetch
   };
+  const ready = deps.ready ?? (() => true);
+  const health = (_req: express.Request, res: express.Response) => {
+    if (!ready()) res.status(503).json({ ok: false, seeding: true });
+    else res.json({ ok: true });
+  };
+
   const app = express();
   app.disable("x-powered-by");
+  if (deps.trustProxy) app.set("trust proxy", deps.trustProxy);
   app.use(securityHeaders());
+  const limits = deps.rateLimit ?? (demo ? DEMO_RATE_LIMITS : false);
+  if (limits) app.use(rateLimit(limits));
+  // Hosting platforms probe the health check on an internal address; it reveals nothing, so the demo answers any Host.
+  if (demo) app.get("/api/health", health);
   if (deps.hostCheck !== false) app.use(hostGuard(deps.hostCheck ?? { port: loadConfig().port }));
+  if (demo) app.use(demoReadOnly());
   app.use(express.json({ limit: ctx.limits.jsonBytes }));
   app.locals.ctx = ctx;
-  app.get("/api/health", (_req, res) => {
-    res.json({ ok: true });
+  if (!demo) app.get("/api/health", health);
+  const repoUrl = deps.repoUrl ?? loadConfig().repoUrl;
+  app.get("/api/config", (_req, res) => {
+    res.json(demo ? { demo: true, repoUrl } : { demo: false });
   });
   app.use("/api/projects", projectsRouter(ctx));
   app.use("/api/projects/:id/review", reviewRouter(ctx));
@@ -65,7 +99,7 @@ export function createApp(
   app.use("/api", identityRouter(ctx));
   app.use("/api/forms", formsRouter(ctx));
   app.use("/api/compares", compareRouter(ctx));
-  app.use("/api/settings", settingsRouter(ctx));
+  app.use("/api/settings", settingsRouter(ctx, { demo }));
   if (deps.webDir) {
     // Production: serve the built web app. Unknown /api paths keep their JSON 404; other GETs fall back to the SPA.
     const webDir = path.resolve(deps.webDir);
