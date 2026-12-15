@@ -59,7 +59,7 @@ lowest value.
    `logobench-demo`, with `runtime: docker`, **`plan: free`**, `healthCheckPath: /api/health` and manual deploys.
    Do not change the instance type, and do not add disks, databases, cron jobs or other services.
    (Without Blueprints: **New > Web Service**, pick the repository, Language **Docker**, Instance Type **Free**, Health
-   Check Path `/api/health`, and add the environment variable `PORT=10000`.)
+   Check Path `/api/health`, and add the environment variables `PORT=10000` and `TRUST_PROXY=1`.)
 4. **Do not add `GEMINI_API_KEY`** (or any other secret). Demo mode never reads it, and the image contains none.
 5. Deploy. The first build takes several minutes (it installs dependencies and builds the web app). The log then shows
    `Seeding demo data ... Demo data ready in 1.x s.` and Render marks the service live once `/api/health` returns 200.
@@ -67,6 +67,10 @@ lowest value.
    host name in `RENDER_EXTERNAL_HOSTNAME` and the demo trusts it automatically. For a custom domain you already own,
    add `ALLOWED_HOSTS=demo.example.com` (exact names, comma-separated, or one leading wildcard such as
    `*.onrender.com`). Other host names get `403`.
+   Check the rate-limit keying once: the log's startup line says `Trust proxy: 1 hop(s)`. Render puts a proxy in front
+   of the service; if visitors ever see `429 Too many requests` while barely using the demo, all visitors may be
+   sharing one address (the proxy chain is longer than one hop), and `TRUST_PROXY` needs raising. The app never shows
+   client IPs in responses or logs, so judge by that behavior.
 7. Confirm it costs nothing: in the dashboard the service shows the **Free** instance type, and
    **Workspace > Billing** shows no payment method and **$0** of usage charges. Check Billing again after a few weeks.
 8. Put the URL in the README (there is a marked placeholder comment in the "Live demo" section).
@@ -90,12 +94,20 @@ docker run --rm -p 8080:8080 logobench-demo
 ```
 
 The container listens on `0.0.0.0:8080` inside, runs as the unprivileged `node` user, seeds the sample data into
-`/tmp/logobench-demo` on start, and has a `HEALTHCHECK` on `/api/health`. `localhost:8080` and `127.0.0.1:8080` work
-without `ALLOWED_HOSTS` because they are loopback names on the server's port. To use another port:
-`docker run --rm -e PORT=9000 -p 9000:9000 logobench-demo`.
+`/tmp/logobench-demo` on start, and has a `HEALTHCHECK` on `/api/health`.
+
+The Host guard accepts `localhost:<PORT>` and `127.0.0.1:<PORT>`, where `<PORT>` is the port the server listens on
+*inside* the container. So publish the same port on both sides (`-p 8080:8080`, or `-e PORT=9000 -p 9000:9000`). With a
+different host port, for example `-p 3000:8080`, the browser sends `Host: localhost:3000` and gets `403`; use matching
+ports (`ALLOWED_HOSTS` only takes DNS names on 80/443, so it cannot fix this).
+
+Leave `TRUST_PROXY` unset for a plain `docker run`: without a proxy in front, `X-Forwarded-For` comes straight from the
+client, and trusting it would let anyone pick their own rate-limit key. The image does not set it; `render.yaml` does,
+because Render has a proxy in front.
 
 CI builds this image (without pushing it anywhere) on every push and pull request, in the `docker-build` job of
-`.github/workflows/ci.yml`; GitHub Actions minutes are free for public repositories.
+`.github/workflows/ci.yml`, then runs it and checks that health turns 200 within 60 s, the home page is served with a
+CSP, and a write is refused with `403 DEMO_MODE`. GitHub Actions minutes are free for public repositories.
 
 Without Docker, the same demo runs from a checkout (Node 20.19 or newer):
 
@@ -155,12 +167,13 @@ COPY --from=src /src/web web
 RUN npm run build -w web
 
 FROM node:22-bookworm-slim
-ENV NODE_ENV=production DEMO_MODE=1 HOST=0.0.0.0 PORT=7860 TRUST_PROXY=1
 WORKDIR /app
 COPY --from=src /src/package.json /src/package-lock.json ./
 COPY --from=src /src/server/package.json server/package.json
 COPY --from=src /src/web/package.json web/package.json
-RUN npm ci --no-audit --no-fund --workspace server --include-workspace-root=false && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund --workspace server --include-workspace-root=false && npm cache clean --force
+# Set after the install. Spaces run behind a proxy, hence TRUST_PROXY=1.
+ENV NODE_ENV=production DEMO_MODE=1 HOST=0.0.0.0 PORT=7860 TRUST_PROXY=1
 COPY --from=src /src/server/src server/src
 COPY --from=src /src/server/data-static server/data-static
 COPY --from=src /src/server/tsconfig.json server/tsconfig.json
@@ -183,9 +196,12 @@ needed. Do not add any secrets. Spaces can also be embedded in an iframe on hugg
 - **Nothing to pay for around it.** No database, no persistent disk, no object storage, no paid add-ons, no analytics,
   no CDN, no container registry (the host builds the image from the repository), and no custom domain purchase is
   needed (the platform's subdomain works).
-- **Rate limits** protect the free CPU and bandwidth: per visitor IP, 120 API requests per minute and 30 per minute for
-  the heavy renders (mockup PNGs, zips, PDF report, Tools). Over the limit the server answers `429` with `Retry-After`.
-  Static files and the health check are not limited.
+- **Rate limits** protect the free CPU and bandwidth: per visitor (IPv4 address or IPv6 /64), 120 API requests per
+  minute and 30 per minute for the heavy renders (mockup PNGs, zips, PDF report, Tools), and at most 2 renders at a
+  time overall and 1 per visitor. Over a limit the server answers `429` (or `503` when all render slots are busy) with
+  `Retry-After`. Static files, the health check and the mode check (`/api/config`) are not limited.
+- **Simple images only.** SVGs are refused when they are too complex to render cheaply (over 5,000 elements, over 50
+  `<use>`, or too many repeated copies once references are expanded), and every image decode has a 5-second timeout.
 - **Small uploads only.** The only accepted uploads are the Tools' images, capped at 2 MB, processed in memory and
   never stored.
 - **Spin-down and cold starts** are normal on free plans: the first request after idling waits for a start (about a
@@ -208,6 +224,6 @@ All optional; without them LogoBench behaves exactly as before (loopback only, s
 | `HOST` | `127.0.0.1` | Listen address. A non-loopback address (for example `0.0.0.0`) is refused unless `DEMO_MODE` is on: "Binding to a non-loopback address is only allowed in DEMO_MODE: LogoBench has no login". |
 | `PORT` | `3001` (image: `8080`) | Listen port. |
 | `ALLOWED_HOSTS` | none | Demo mode only. Extra public host names for the Host/Origin guard: exact names or one leading wildcard (`*.onrender.com` matches `x.onrender.com`, not `evilonrender.com` or `a.b.onrender.com`), comma-separated, case-insensitive, with an optional `:80`/`:443`. `RENDER_EXTERNAL_HOSTNAME` and `SPACE_HOST` are added automatically. |
-| `TRUST_PROXY` | off | Number of reverse proxies in front of the app (image: `1`), so the rate limiter sees the visitor's IP from `X-Forwarded-For` instead of the proxy's. |
+| `TRUST_PROXY` | off | Number of reverse proxies in front of the app, so the rate limiter sees the visitor's IP from `X-Forwarded-For` instead of the proxy's. Not set by the image; `render.yaml` sets `1`. Never set it without a proxy in front (clients could then choose their own key). |
 | `DATA_DIR` | `data/` (demo: `<os temp>/logobench-demo`) | Where data lives. In demo mode an empty folder is seeded at startup. |
 | `DEMO_REPO_URL` | the GitHub repository | Demo mode only: the banner's "Get the source on GitHub" link (must be `https://`). |

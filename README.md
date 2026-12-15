@@ -197,7 +197,8 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 ## Known limitations and roadmap
 
 - Single user on one machine: there is no auth, no per-user storage and no quotas. It is still not a multi-user app:
-  the public **demo mode** is strictly read-only (sample data, no uploads, no AI calls), and hosting a writable
+  the public **demo mode** is strictly read-only (sample data, no AI calls; the only uploads it accepts are the
+  stateless Tools', up to 2 MB, which store nothing), and hosting a writable
   instance for others would need all three, plus a per-user API key and quotas.
 - The default Gemini model name (`gemini-3.6-flash`, in `server/src/config.ts`) and free-tier availability change over
   time; check it against the current Gemini documentation. You can change the model in Settings without a restart.
@@ -266,7 +267,7 @@ configured. The server's settings API also accepts a `geminiKey`, which would be
 | `DEMO_MODE` | off | `1` or `true`: read-only demo. Seeds sample data into an empty `DATA_DIR` (default `<os temp>/logobench-demo`) at startup, refuses every write except the Tools with `403 DEMO_MODE`, never calls a model or reads `GEMINI_API_KEY`, turns on rate limits. |
 | `HOST` | `127.0.0.1` | Listen address. A non-loopback address is refused unless `DEMO_MODE` is on (LogoBench has no login). |
 | `ALLOWED_HOSTS` | none | Demo mode only: public host names the Host/Origin guard accepts, comma-separated; exact names or one leading wildcard such as `*.onrender.com`. Render's and Hugging Face's own host name is added automatically. |
-| `TRUST_PROXY` | off | Number of reverse proxies in front of the app, so rate limits apply to the visitor's IP. |
+| `TRUST_PROXY` | off | Number of reverse proxies in front of the app, so rate limits apply to the visitor's IP. Only set it behind a proxy (`render.yaml` does; the Docker image does not). |
 | `DEMO_REPO_URL` | this GitHub repository | Demo mode only: the "Get the source on GitHub" link in the demo banner (`https://` only). |
 
 **Ollama.** In Settings, choose the Ollama provider, set the URL (default `http://127.0.0.1:11434`) and a vision model
