@@ -14,6 +14,7 @@ beforeAll(async () => {
   await fs.mkdir(path.join(web, "assets"), { recursive: true });
   await fs.writeFile(path.join(web, "index.html"), "<!doctype html><title>SPA</title>");
   await fs.writeFile(path.join(web, "assets", "app.js"), "console.log(1)");
+  await fs.writeFile(path.join(web, "robots.txt"), "User-agent: *");
   await fs.writeFile(path.join(root, "secret.txt"), "top secret");
   app = createApp({ hostCheck: false, dataDir: path.join(root, "data"), webDir: web });
 });
@@ -52,6 +53,19 @@ describe("static web serving", () => {
   });
   it("only falls back for GET", async () => {
     expect((await request(app).post("/project/abc")).status).toBe(404);
+  });
+  it("hashed build assets are cached for a year as immutable; the HTML is always revalidated", async () => {
+    const asset = await request(app).get("/assets/app.js");
+    expect(asset.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    for (const p of ["/", "/index.html", "/project/abc123"]) {
+      const r = await request(app).get(p);
+      expect(r.headers["cache-control"], p).toBe("no-cache");
+      expect(r.headers["content-security-policy"], p).toContain("script-src 'self'");
+    }
+    // anything outside /assets keeps the default short caching (it is not content-hashed)
+    const other = await request(app).get("/robots.txt");
+    expect(other.status).toBe(200);
+    expect(other.headers["cache-control"]).not.toContain("immutable");
   });
   it("without webDir nothing is served at /", async () => {
     const plain = createApp({ hostCheck: false, dataDir: path.join(root, "data2") });

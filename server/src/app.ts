@@ -113,17 +113,26 @@ export function createApp(
     const indexFile = path.join(webDir, "index.html");
     // The CSP allows exactly the inline scripts of the built page (the pre-paint theme script), hashed at startup.
     const csp = spaContentSecurityPolicy(inlineScriptHashes(fs.readFileSync(indexFile, "utf8")));
+    // Vite names everything under assets/ by content hash, so those files never change: cache them for a year. The HTML
+    // (which points at the current hashes) is revalidated on every load, so a new build is picked up at once.
+    const assetsDir = path.join(webDir, "assets") + path.sep;
     app.use(
       express.static(webDir, {
         index: "index.html",
         dotfiles: "ignore",
         setHeaders: (res, file) => {
-          if (file.endsWith(".html")) res.setHeader("Content-Security-Policy", csp);
+          if (file.endsWith(".html")) {
+            res.setHeader("Content-Security-Policy", csp);
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (file.startsWith(assetsDir)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
         },
       }),
     );
     app.get(/^\/(?!api(\/|$)).*/, (_req, res) => {
       res.setHeader("Content-Security-Policy", csp);
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(indexFile);
     });
   }
