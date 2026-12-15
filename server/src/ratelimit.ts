@@ -263,13 +263,14 @@ function releaseHeavy(res: Response): void {
  * the work SETTLES (success or failure), even if the client disconnected long before.
  */
 export function heavyWork(fn: (req: Request, res: Response) => Promise<void>): RequestHandler {
-  const heavyWork: RequestHandler = (req, res, next) => {
+  const handler: RequestHandler = (req, res, next) => {
     res.locals.heavyStarted = true;
     fn(req, res)
       .catch(next)
       .finally(() => releaseHeavy(res));
   };
-  return heavyWork;
+  // Named explicitly (bundlers may rename the inner binding); the route-matrix test looks for it.
+  return Object.defineProperty(handler, "name", { value: HEAVY_WORK_NAME });
 }
 
 /**
