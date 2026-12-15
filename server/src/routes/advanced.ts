@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import type { AppContext } from "../context.js";
 import { NotFoundError } from "../projects.js";
 import { contentDisposition } from "../http.js";
-import { readReview } from "../review/cache.js";
+import { readReview, isForBytes } from "../review/cache.js";
 import { advancedReview } from "../review/advanced.js";
 import { advancedSchema } from "../review/schema.js";
 import { MAX_BRIEF_CHARS } from "../review/review.js";
@@ -24,6 +24,18 @@ export function advancedRouter(ctx: AppContext): Router {
       return;
     }
     res.json(await advancedReview(ctx, req.params.id as string, parsed.data));
+  }));
+
+  /** The stored advanced review (read-only: never asks the model), when it is valid and for the current logo version. */
+  r.get("/advanced", handle(async (req, res) => {
+    const id = req.params.id as string;
+    await ctx.projects.get(ctx, id); // 404 for unknown project
+    const stored = await readReview<unknown>(ctx, id, "advanced-review");
+    const parsed = stored ? advancedSchema.safeParse(stored.result) : null;
+    if (!stored || !parsed?.success) throw new NotFoundError("No advanced review yet for this project. Run an advanced review first.");
+    const { bytes } = await ctx.projects.latestVersion(ctx, id);
+    if (!isForBytes(stored, bytes)) throw new NotFoundError("No advanced review for the current version. Run an advanced review first.");
+    res.json({ result: parsed.data, cached: true, createdAt: stored.createdAt });
   }));
 
   r.get("/report.pdf", handle(async (req, res) => {

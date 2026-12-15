@@ -145,6 +145,34 @@ describe("advanced routes", () => {
     expect((await request(app).post(`/api/projects/${pid}/advanced-review`).send({ force: "y" })).status).toBe(422);
   });
 
+  it("GET /advanced returns the stored advanced review for the current version, 404 when none, stale or invalid", async () => {
+    expect((await request(app).get(`/api/projects/nope/advanced`)).status).toBe(404);
+    const none = await request(app).get(`/api/projects/${pid}/advanced`);
+    expect(none.status).toBe(404);
+    expect(none.body.error).toMatch(/advanced review/i);
+
+    provider.enqueue(adv());
+    await request(app).post(`/api/projects/${pid}/advanced-review`).send({});
+    const got = await request(app).get(`/api/projects/${pid}/advanced`);
+    expect(got.status).toBe(200);
+    expect(got.body.cached).toBe(true);
+    expect(got.body.result.fixes).toHaveLength(3);
+    expect(typeof got.body.createdAt).toBe("string");
+
+    // A stored file that no longer matches the schema is not served.
+    const file = path.join(dir, "projects", pid, "advanced-review.json");
+    const stored = JSON.parse(await fs.readFile(file, "utf8"));
+    await fs.writeFile(file, JSON.stringify({ ...stored, result: { ...stored.result, fixes: "nope" } }));
+    expect((await request(app).get(`/api/projects/${pid}/advanced`)).status).toBe(404);
+    await fs.writeFile(file, JSON.stringify(stored));
+
+    const other = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 0, g: 0, b: 255 } } }).png().toBuffer();
+    await ctx.projects.addVersion(ctx, pid, { buffer: other, originalName: "b.png" });
+    const stale = await request(app).get(`/api/projects/${pid}/advanced`);
+    expect(stale.status).toBe(404);
+    expect(stale.body.error).toMatch(/current version/i);
+  });
+
   it("report.pdf 404 when no advanced review exists", async () => {
     const res = await request(app).get(`/api/projects/${pid}/report.pdf`);
     expect(res.status).toBe(404);
