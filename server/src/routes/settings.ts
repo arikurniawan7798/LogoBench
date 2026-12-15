@@ -1,15 +1,24 @@
 import { Router } from "express";
 import type { AppContext } from "../context.js";
 import { DEFAULT_GEMINI_MODEL, DEFAULT_OLLAMA_MODEL } from "../config.js";
+import { DEFAULT_CLOUDFLARE_TRANSPORT } from "../ai/cloudflare.js";
 import { loadSettings, saveSettings, publicSettings } from "../settings.js";
 
 /** What the read-only demo reports: fixed defaults, no key. Neither settings.json nor the environment is read. */
-const DEMO_SETTINGS = {
+export const DEMO_SETTINGS = {
   provider: "gemini" as const,
+  backupProvider: null,
   geminiModel: DEFAULT_GEMINI_MODEL,
   ollamaModel: DEFAULT_OLLAMA_MODEL,
   ollamaUrl: "http://127.0.0.1:11434",
+  openaiBaseUrl: "",
+  openaiModel: "",
+  cloudflareModel: "",
+  cloudflareTransport: DEFAULT_CLOUDFLARE_TRANSPORT,
   hasGeminiKey: false,
+  hasOpenaiKey: false,
+  hasCloudflareToken: false,
+  hasCloudflareAccount: false,
   demo: true,
 };
 
