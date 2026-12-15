@@ -41,8 +41,8 @@ code. All brands in the screenshots are invented demo data from `npm run seed:de
 <!-- LIVE DEMO URL: add the deployed demo link here after deploying (see docs/DEPLOY.md), e.g. "Try it: https://<name>.onrender.com" -->
 
 LogoBench has a read-only **demo mode** for hosting a public showcase: it seeds the invented sample brands at startup,
-disables every write and every AI call (visitors can browse everything, download the files and use the Tools, but
-cannot change anything), adds per-IP rate limits and security headers, and never reads an API key. A `Dockerfile` and
+disables every write, every upload and every AI call (visitors can browse everything and download the files, but cannot
+change or upload anything), adds per-IP rate limits and security headers, and never reads an API key. A `Dockerfile` and
 a free-plan Render Blueprint (`render.yaml`) are included; [docs/DEPLOY.md](docs/DEPLOY.md) has step-by-step
 instructions, the free-tier terms as checked, and how to keep the cost at zero.
 
@@ -153,7 +153,8 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
   `expression(` and `javascript:` are stripped from styles. Illustrator-style DOCTYPEs with simple internal entities are
   expanded under caps on entity count, entity size and total expansion; external, parameter or nested entities are
   refused. Complexity is capped too (elements, `<use>` count, reference depth and expanded size), because a 1.7 KB
-  SVG of nested `<use>` can keep the renderer busy for many seconds; every image decode also has a 5-second timeout.
+  SVG of nested `<use>` can keep the renderer busy for many seconds. Image decodes also have a timeout, but it does not
+  interrupt the SVG renderer itself (see [SECURITY.md](SECURITY.md)).
   Hostile fixtures (billion laughs, external entity, `<use>` fan-out) are part of the tests.
 - **Prompt-injection fencing**: the brief and filled forms are wrapped in `<brief>` tags and described to the model as
   data; text inside the logo image is declared content, never instructions; personality notes fed into the type prompt
@@ -167,8 +168,8 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
   compare requests share one model call.
 - **DNS-rebinding and CSRF guard**: only `Host` values `127.0.0.1`, `localhost` or `[::1]` on the configured port are
   served, and state-changing requests with a foreign `Origin` are refused.
-- **Read-only demo mode** (`server/src/demo/guard.ts`): an allow-list, not a deny-list. Only reads and the two stateless
-  Tools endpoints pass; a test walks Express's router and fails if any route, read or write, has not been explicitly
+- **Read-only demo mode** (`server/src/demo/guard.ts`): an allow-list, not a deny-list, and it is empty: only reads
+  pass, so the public demo never parses an uploaded file. A test walks Express's router and fails if any route, read or write, has not been explicitly
   reviewed, so a new endpoint cannot reach the public demo by accident. Plus a hand-written per-IP rate limiter, security
   headers and a Content-Security-Policy whose script hash is computed from the built `index.html` at startup.
 - **Storage safety**: every write goes to a temp file and is renamed into place; the store refuses any path that resolves
@@ -199,9 +200,12 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 ## Known limitations and roadmap
 
 - Single user on one machine: there is no auth, no per-user storage and no quotas. It is still not a multi-user app:
-  the public **demo mode** is strictly read-only (sample data, no AI calls; the only uploads it accepts are the
-  stateless Tools', up to 2 MB, which store nothing), and hosting a writable
+  the public **demo mode** is strictly read-only (sample data, no uploads, no AI calls), and hosting a writable
   instance for others would need all three, plus a per-user API key and quotas.
+- Rendering an untrusted SVG cannot be interrupted: locally, a pathological SVG (huge paths or text, marker or
+  CSS-pattern amplification, heavy filters) can keep the server busy for minutes. Reference fan-out is capped and the
+  public demo accepts no uploads; the real fix, rasterizing untrusted SVGs in a worker process that can be killed, is
+  future work. See [SECURITY.md](SECURITY.md).
 - The default Gemini model name (`gemini-3.6-flash`, in `server/src/config.ts`) and free-tier availability change over
   time; check it against the current Gemini documentation. You can change the model in Settings without a restart.
 - Ollama support is best-effort: local vision models follow the JSON format less reliably than Gemini.
@@ -247,6 +251,7 @@ LogoBench/
 │   └── tests/               server tests and fixtures
 ├── web/                     React SPA
 │   └── src/                 pages/, components/ui/, api.ts, theme.ts, __tests__/
+├── SECURITY.md              threat model, untrusted SVGs, reporting
 ├── docs/
 │   ├── screenshots/         images used in this README
 │   └── superpowers/         original design spec and implementation plan
@@ -266,7 +271,7 @@ configured. The server's settings API also accepts a `geminiKey`, which would be
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DEMO_MODE` | off | `1` or `true`: read-only demo. Seeds sample data into an empty `DATA_DIR` (default `<os temp>/logobench-demo`) at startup, refuses every write except the Tools with `403 DEMO_MODE`, never calls a model or reads `GEMINI_API_KEY`, turns on rate limits. |
+| `DEMO_MODE` | off | `1` or `true`: read-only demo. Seeds sample data into an empty `DATA_DIR` (default `<os temp>/logobench-demo`) at startup, refuses every write and upload with `403 DEMO_MODE`, never calls a model or reads `GEMINI_API_KEY`, turns on rate limits. |
 | `HOST` | `127.0.0.1` | Listen address. A non-loopback address is refused unless `DEMO_MODE` is on (LogoBench has no login). |
 | `ALLOWED_HOSTS` | none | Demo mode only: public host names the Host/Origin guard accepts, comma-separated; exact names or one leading wildcard such as `*.onrender.com`. Render's and Hugging Face's own host name is added automatically. |
 | `TRUST_PROXY` | off | Number of reverse proxies in front of the app, so rate limits apply to the visitor's IP. Only set it behind a proxy (`render.yaml` does; the Docker image does not). |

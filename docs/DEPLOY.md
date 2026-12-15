@@ -6,11 +6,12 @@ the server seeds five invented sample brands at startup and serves them read-onl
 What a visitor can and cannot do in demo mode:
 
 - **Can** browse every project and tab (reviews, advanced reviews, colors, type, mockups, exports, identity), open the
-  stored comparison and the form template, download the logo pack, identity zip, PDF report and mockup PNGs, switch
-  themes, and use the two stateless Tools (favicon and background generators, uploads up to 2 MB, nothing stored).
-- **Cannot** change anything. Every other write (uploads, renames, reviews, suggestions, saving colors, type, briefs,
-  forms or settings, comparisons, Create identity, deletes) is refused with `403 DEMO_MODE`, and the buttons for them
-  are disabled with an explanation. No AI provider is ever called and `GEMINI_API_KEY` is never read.
+  stored comparison and the form template, download the logo pack, identity zip, PDF report and mockup PNGs, and switch
+  themes.
+- **Cannot** change or upload anything. Every write (uploads, the Tools page generators, renames, reviews, suggestions,
+  saving colors, type, briefs, forms or settings, comparisons, Create identity, deletes) is refused with
+  `403 DEMO_MODE` before any request body is read, and the controls for them are disabled with an explanation. The demo
+  never parses or renders a file a visitor sends. No AI provider is ever called and `GEMINI_API_KEY` is never read.
 - The sample data lives in an ephemeral folder and is **re-seeded on every cold start** (it takes about 2 seconds;
   `/api/health` answers `503` until it is ready, then `200`). Nothing a visitor does survives a restart, because
   nothing a visitor does is stored in the first place.
@@ -197,13 +198,12 @@ needed. Do not add any secrets. Spaces can also be embedded in an iframe on hugg
   no CDN, no container registry (the host builds the image from the repository), and no custom domain purchase is
   needed (the platform's subdomain works).
 - **Rate limits** protect the free CPU and bandwidth: per visitor (IPv4 address or IPv6 /64), 120 API requests per
-  minute and 30 per minute for the heavy renders (mockup PNGs, zips, PDF report, Tools). Only 2 renders run at a time;
-  others wait in a queue (at most 24 waiting, 6 per visitor, 20 s each). Over a limit the server answers `429` (or
+  minute and 30 per minute for the heavy renders (mockup PNGs, zips, PDF report). Only 2 renders run at a time, at most
+  1 per visitor; others wait in a queue (at most 24 waiting, 6 per visitor, 20 s each). A render keeps its slot until it
+  has finished, even if the visitor closed the page. Over a limit the server answers `429` (or
   `503` when a render waited too long for a slot) with `Retry-After`. Static files, the health check and the mode check (`/api/config`) are not limited.
-- **Simple images only.** SVGs are refused when they are too complex to render cheaply (over 5,000 elements, over 50
-  `<use>`, or too many repeated copies once references are expanded), and every image decode has a 5-second timeout.
-- **Small uploads only.** The only accepted uploads are the Tools' images, capped at 2 MB, processed in memory and
-  never stored.
+- **No uploads.** The demo renders only its own seeded logos; it accepts no files at all. See
+  [SECURITY.md](../SECURITY.md) for why that matters (pathological SVGs).
 - **Spin-down and cold starts** are normal on free plans: the first request after idling waits for a start (about a
   minute on Render), then the demo re-seeds in about 2 seconds.
 - **Outbound traffic.** The only outbound requests the demo can make are to Google Fonts (`fonts.googleapis.com`,
