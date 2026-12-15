@@ -207,6 +207,37 @@ export const IconCircle = (p: P) => (
   </Icon>
 );
 
+export const IconKeyboard = (p: P) => (
+  <Icon {...p}>
+    <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" />
+    <path d="M6.5 9.5h1M10.5 9.5h1M14.5 9.5h1M6.5 12.5h1M16.5 12.5h1M10.5 12.5h3M8 15.5h8" />
+  </Icon>
+);
+export const IconSearch = (p: P) => (
+  <Icon {...p}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m20 20-4.4-4.4" />
+  </Icon>
+);
+export const IconWifiOff = (p: P) => (
+  <Icon {...p}>
+    <path d="M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4.1-2.5M19 12.9a10 10 0 0 0-2.2-1.6M2 9.3a15 15 0 0 1 4-2.4M22 9.3A15 15 0 0 0 11 5.1" />
+    <circle cx="12" cy="19.5" r="0.6" fill="currentColor" />
+  </Icon>
+);
+export const IconKey = (p: P) => (
+  <Icon {...p}>
+    <circle cx="8" cy="15" r="4.5" />
+    <path d="M11.2 11.8 20 3M16.5 6.5l2.5 2.5M14 9l2 2" />
+  </Icon>
+);
+export const IconCompass = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m15.5 8.5-2 5-5 2 2-5z" />
+  </Icon>
+);
+
 /** The LogoBench mark: a bench with a logo disc resting on it. */
 export function BrandMark({ className }: { className?: string }) {
   return (

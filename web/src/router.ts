@@ -25,6 +25,17 @@ export function parseHash(hash: string): Route {
   return { page: "notfound" };
 }
 
+/** The project tabs, in order (digit shortcuts 1-7 follow this order). */
+export const PROJECT_TABS = [
+  { id: "review", label: "Review" },
+  { id: "advanced", label: "Advanced" },
+  { id: "colors", label: "Colors" },
+  { id: "type", label: "Type" },
+  { id: "mockups", label: "Mockups" },
+  { id: "export", label: "Export" },
+  { id: "identity", label: "Identity" },
+] as const;
+
 export const href = {
   home: () => "#/",
   project: (id: string, tab = "review") => `#/projects/${encodeURIComponent(id)}/${tab}`,
