@@ -11,6 +11,7 @@ export type ErrorKind =
   | "BAD_KEY"
   | "BAD_MODEL"
   | "IMAGE_UNSUPPORTED"
+  | "UNSUPPORTED_REQUEST"
   | "RESPONSE_FORMAT"
   | "NETWORK"
   | "BAD_OUTPUT";
@@ -33,6 +34,9 @@ const KEY_RE = /api[ _-]?key|token|auth|unauthori[sz]ed|forbidden|permission|cre
 const MODEL_RE = /model.{0,40}(not found|does not exist|unknown|invalid|not supported|unavailable)|no such model|unknown model|invalid model|no endpoints found/i;
 const FORMAT_RE = /response_format|json_object|json[_ ]mode|json_schema/i;
 const IMAGE_RE = /image|vision|multimodal|image_url|modalit|content part|content type/i;
+/** The model expects a different input schema altogether (seen live: Cloudflare's clef models answer 400, code 5006,
+ * "Bad input: required properties at / are model,state,questions"): not a chat model, so not usable here. */
+const WRONG_API_RE = /required propert/i;
 
 /**
  * Classifies a non-2xx answer. Order matters:
@@ -41,7 +45,8 @@ const IMAGE_RE = /image|vision|multimodal|image_url|modalit|content part|content
  *  2. 402, or a paid-plan/billing/credits message -> PAID_MODEL (a config problem: "upgrade to Workers Paid" without
  *     daily/neurons words lands here); then a bare "quota" -> QUOTA_EXHAUSTED;
  *  3. 5xx -> NETWORK; 429 -> RATE_LIMIT; 401 / key-ish 403 -> BAD_KEY; other 403 / 404 / "model not found" -> BAD_MODEL;
- *  4. 400/422 about response_format -> RESPONSE_FORMAT (the caller retries without it); about images -> IMAGE_UNSUPPORTED;
+ *  4. 400/422 "required properties" (a non-chat input schema) -> UNSUPPORTED_REQUEST; about response_format ->
+ *     RESPONSE_FORMAT (the caller retries without it); about images -> IMAGE_UNSUPPORTED;
  *  5. anything else -> BAD_OUTPUT.
  */
 export function classifyHttpError(f: ErrorFacts): ErrorKind {
@@ -55,6 +60,7 @@ export function classifyHttpError(f: ErrorFacts): ErrorKind {
   if (status === 429) return "RATE_LIMIT";
   if (status === 401 || (status === 403 && KEY_RE.test(message)) || code === "10000") return "BAD_KEY";
   if (status === 403 || status === 404 || (is4xx && MODEL_RE.test(message))) return "BAD_MODEL";
+  if ((status === 400 || status === 422) && WRONG_API_RE.test(message)) return "UNSUPPORTED_REQUEST";
   if ((status === 400 || status === 422) && FORMAT_RE.test(message)) return "RESPONSE_FORMAT";
   if ((status === 400 || status === 413 || status === 415 || status === 422) && IMAGE_RE.test(message)) return "IMAGE_UNSUPPORTED";
   return "BAD_OUTPUT";

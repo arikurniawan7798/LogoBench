@@ -41,6 +41,9 @@ export type OpenAiCompatOpts = {
   baseMs?: number;
 };
 
+/** A model with a different input schema (not chat messages with an image): a configuration problem. */
+export const UNSUPPORTED_REQUEST_MESSAGE = "This model does not accept chat/image requests like this. Pick another model.";
+
 export const GENERIC_PAID_MESSAGE =
   "This model or plan needs paid credits. LogoBench only uses free models: pick another model (or a free plan) in Settings.";
 
@@ -230,6 +233,8 @@ export class OpenAiCompatProvider implements Provider {
         return status === 404
           ? new AiError("BAD_MODEL", `${this.label}: model "${this.model}" was not found; check the model name in Settings.`)
           : new AiError("BAD_MODEL", `${this.label} refused model "${this.model}" (${msg}); check the model name in Settings.`);
+      case "UNSUPPORTED_REQUEST":
+        return new AiError("BAD_MODEL", UNSUPPORTED_REQUEST_MESSAGE);
       case "IMAGE_UNSUPPORTED":
         return new AiError("BAD_MODEL", `${this.label} could not use the image: this model may not accept images (${msg}). Pick a vision model in Settings.`);
       case "NETWORK":

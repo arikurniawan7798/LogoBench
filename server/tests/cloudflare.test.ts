@@ -9,6 +9,9 @@ import {
   isCloudflareModelId,
 } from "../src/ai/cloudflare.js";
 import { AiError } from "../src/ai/provider.js";
+import { UNSUPPORTED_REQUEST_MESSAGE } from "../src/ai/openai-compat.js";
+import { FallbackProvider } from "../src/ai/fallback.js";
+import { FakeProvider } from "../src/ai/fake.js";
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const TOKEN = "CF-SECRET-TOKEN-55512";
@@ -236,6 +239,24 @@ describe("CloudflareProvider errors", () => {
     expect(runCalls(f)).toHaveLength(1);
     expect(sleep).not.toHaveBeenCalled();
   });
+
+  it.each(["openai", "native"] as const)(
+    "%s: a model with another input schema (clef-style 400/5006 'required properties') -> BAD_MODEL, never retried, no backup",
+    async (transport) => {
+      const clef = () =>
+        json(400, { success: false, errors: [{ code: 5006, message: "Bad input: required properties at / are model,state,questions" }], result: null });
+      const f = router({ run: clef });
+      const { p, sleep } = mk(f, { transport, retries: 3 });
+      const err = await p.generateJson(req).catch((e) => e);
+      expect(err).toMatchObject({ code: "BAD_MODEL", message: UNSUPPORTED_REQUEST_MESSAGE });
+      expect(runCalls(f)).toHaveLength(1);
+      expect(sleep).not.toHaveBeenCalled();
+      const backup = new FakeProvider([{ score: 1 }]);
+      const chained = new FallbackProvider([mk(router({ run: clef }), { transport }).p, backup]);
+      await expect(chained.generateJson(req)).rejects.toMatchObject({ code: "BAD_MODEL", message: UNSUPPORTED_REQUEST_MESSAGE });
+      expect(backup.callCount).toBe(0);
+    },
+  );
 
   it("auth error -> BAD_KEY; unknown model -> BAD_MODEL; image refused -> BAD_MODEL mentioning images", async () => {
     const cases: [number, unknown, string, RegExp?][] = [

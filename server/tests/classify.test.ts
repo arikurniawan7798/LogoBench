@@ -38,6 +38,9 @@ describe("classifyHttpError (heuristic table: adjust when real error bodies are 
     ["json mode 422", 422, undefined, "JSON mode is not available", "RESPONSE_FORMAT"],
     ["image unsupported", 400, undefined, "This model does not support image input", "IMAGE_UNSUPPORTED"],
     ["image_url", 422, undefined, "image_url content part not allowed", "IMAGE_UNSUPPORTED"],
+    // a model with another input schema (seen live on Cloudflare's clef models): not quota, not key
+    ["clef-style 5006 required properties", 400, 5006, "Bad input: required properties at / are model,state,questions", "UNSUPPORTED_REQUEST"],
+    ["required properties on a 422", 422, undefined, "required property 'prompt' missing", "UNSUPPORTED_REQUEST"],
     // server side
     ["500", 500, undefined, "internal", "NETWORK"],
     ["503", 503, undefined, "overloaded", "NETWORK"],
@@ -46,6 +49,19 @@ describe("classifyHttpError (heuristic table: adjust when real error bodies are 
   ];
   it.each(table)("%s", (_label, status, code, message, kind) => {
     expect(classifyHttpError({ status, code, message })).toBe(kind);
+  });
+});
+
+describe("Cloudflare 400 / 5006 is never read as quota or key", () => {
+  it.each([
+    "Bad input: required properties at / are model,state,questions",
+    "Bad input: messages too long",
+    "Bad input: oneOf at '/' not all valid",
+  ])("%s", (message) => {
+    const kind = classifyHttpError({ status: 400, code: 5006, message });
+    expect(kind).not.toBe("QUOTA_EXHAUSTED");
+    expect(kind).not.toBe("BAD_KEY");
+    expect(kind).not.toBe("RATE_LIMIT");
   });
 });
 
