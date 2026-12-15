@@ -42,7 +42,7 @@ jobs:
   docker-build:
     # Builds the demo image (docs/DEPLOY.md) without pushing it anywhere; no registry, no secrets.
     # GitHub Actions minutes are free for public repositories.
-    name: Build the demo Docker image
+    name: Build and smoke-test the demo Docker image
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -55,4 +55,26 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           tags: logobench-demo:ci
+
+      - name: Smoke-test the container
+        # localhost:8080 is a loopback name on the container's port, so no ALLOWED_HOSTS is needed.
+        run: |
+          docker run -d --name demo -p 8080:8080 logobench-demo:ci
+          fail() { echo "::error::$1"; docker logs demo || true; docker rm -f demo > /dev/null 2>&1 || true; exit 1; }
+          ok=""
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/health || true)
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            sleep 1
+          done
+          [ -n "$ok" ] || fail "health did not reach 200 within 60 s"
+          curl -sf http://localhost:8080/ | grep -q '<div id="root">' || fail "home page not served"
+          curl -sfI http://localhost:8080/ | grep -qi '^content-security-policy:' || fail "no CSP on the home page"
+          curl -sf http://localhost:8080/api/config | grep -q '"demo":true' || fail "not in demo mode"
+          body=$(curl -s -w ' %{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://localhost:8080/api/compares)
+          echo "write attempt: $body"
+          case "$body" in *'"DEMO_MODE"'*' 403') ;; *) fail "write was not refused with 403 DEMO_MODE" ;; esac
+          docker logs demo
+          docker rm -f demo

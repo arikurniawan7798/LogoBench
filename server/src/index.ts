@@ -47,6 +47,14 @@ app.listen(port, host, () => {
         `Public hosts: ${config.allowedHosts.length ? config.allowedHosts.join(", ") : "(none, loopback only)"}.`,
     );
   }
+  // Rate limits key on req.ip: with TRUST_PROXY it comes from X-Forwarded-For (only correct behind that many proxies).
+  if (demo || config.trustProxy) {
+    console.log(
+      config.trustProxy
+        ? `Trust proxy: ${config.trustProxy} hop(s); client IPs are read from X-Forwarded-For.`
+        : "Trust proxy: off; client IPs are the TCP peer (set TRUST_PROXY behind a reverse proxy).",
+    );
+  }
 });
 
 if (demo) {

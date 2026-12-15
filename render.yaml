@@ -13,8 +13,8 @@ services:
     healthCheckPath: /api/health
     autoDeploy: false # deploy manually, so pushes do not use build minutes unexpectedly
     envVars:
-      # The Dockerfile already sets DEMO_MODE=1, HOST=0.0.0.0, TRUST_PROXY=1 and PORT=8080; these make it explicit.
-      # 10000 is Render's default web service port.
+      # The Dockerfile sets DEMO_MODE=1, HOST=0.0.0.0 and PORT=8080. 10000 is Render's default web service port.
+      # TRUST_PROXY=1 belongs here, not in the image: Render has a proxy in front; a plain `docker run` does not.
       - key: PORT
         value: "10000"
       - key: DEMO_MODE

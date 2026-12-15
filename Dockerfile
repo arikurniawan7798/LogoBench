@@ -14,21 +14,23 @@ RUN npm ci --no-audit --no-fund
 COPY web web
 RUN npm run build -w web
 
-# ---- runtime: server dependencies (tsx runs the TypeScript sources), sources and the built web app ----
+# ---- runtime: server production dependencies (tsx, which runs the TypeScript sources, is one), sources, web build ----
 FROM node:22-bookworm-slim AS runtime
-ENV NODE_ENV=production \
-    DEMO_MODE=1 \
-    HOST=0.0.0.0 \
-    PORT=8080 \
-    TRUST_PROXY=1 \
-    NPM_CONFIG_UPDATE_NOTIFIER=false
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
 COPY web/package.json web/package.json
-# Only the server workspace. Its devDependencies are kept because the server runs from source with tsx.
-RUN npm ci --no-audit --no-fund --workspace server --include-workspace-root=false \
+# Only the server workspace, without devDependencies.
+RUN npm ci --omit=dev --no-audit --no-fund --workspace server --include-workspace-root=false \
     && npm cache clean --force
+# Set after the install. TRUST_PROXY is deliberately NOT set here: behind a reverse proxy the platform sets it (see
+# render.yaml); on a plain `docker run` it must stay unset, or clients could choose their own rate-limit key with
+# X-Forwarded-For.
+ENV NODE_ENV=production \
+    DEMO_MODE=1 \
+    HOST=0.0.0.0 \
+    PORT=8080
 COPY server/src server/src
 COPY server/data-static server/data-static
 COPY server/tsconfig.json server/tsconfig.json

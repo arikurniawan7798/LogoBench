@@ -3,9 +3,8 @@
 **/dist
 data
 data-demo
-.env
-.env.*
-!.env.example
+**/.env
+**/.env.*
 .git
 .github
 .superpowers
