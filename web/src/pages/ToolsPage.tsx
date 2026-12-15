@@ -16,8 +16,8 @@ import {
   PageHeader,
 } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
-import { ACCEPT, checkFile, DEMO_MAX_BYTES } from "../files";
-import { useDemo } from "../components/demo";
+import { ACCEPT, checkFile } from "../files";
+import { DemoNote, useDemo, useDemoLock } from "../components/demo";
 import { HEX_RE } from "../color";
 
 const PRESETS = [
@@ -32,18 +32,33 @@ const MAX_DIM = 8192;
 const MAX_PIXELS = 33_000_000;
 
 export default function ToolsPage() {
-  const { demo } = useDemo();
+  const { demo, locked, repoUrl } = useDemo();
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Tools"
         description={
-          <p>
-            Quick utilities that work on any image, no project needed.{" "}
-            {demo
-              ? "These work in the demo too: your file is processed on the demo server, sent straight back and never stored."
-              : "Files are processed on this machine."}
-          </p>
+          demo ? (
+            <p>
+              Quick utilities that work on any image, no project needed: a favicon set and a background in any size. They take an
+              uploaded image, so they are switched off in this read-only demo; run LogoBench on your own machine to use them
+              {repoUrl ? (
+                <>
+                  {" "}
+                  (setup steps in the{" "}
+                  <a href={repoUrl} target="_blank" rel="noopener noreferrer">
+                    README on GitHub
+                  </a>
+                  )
+                </>
+              ) : null}
+              .
+            </p>
+          ) : (
+            <p>
+              Quick utilities that work on any image, no project needed.{locked ? "" : " Files are processed on this machine."}
+            </p>
+          )
         }
       />
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
@@ -55,7 +70,7 @@ export default function ToolsPage() {
 }
 
 function FileField({ id, label, file, onPick }: { id: string; label: string; file: File | null; onPick: (f: File | null, problem: ApiError | null) => void }) {
-  const { demo } = useDemo();
+  const { locked } = useDemo();
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className={labelClasses}>
@@ -73,12 +88,12 @@ function FileField({ id, label, file, onPick }: { id: string; label: string; fil
         )}
         onChange={(e) => {
           const f = e.target.files?.[0] ?? null;
-          const problem = f ? checkFile(f, demo ? DEMO_MAX_BYTES : undefined) : null;
+          const problem = f ? checkFile(f) : null;
           onPick(problem ? null : f, problem);
         }}
       />
       <span id={`${id}-hint`} className={hintClasses}>
-        {file ? `Selected: ${file.name}` : demo ? "SVG, PNG, JPG or WebP, up to 2 MB in this demo. Nothing is stored." : "SVG, PNG, JPG or WebP, up to 10 MB."}
+        {file ? `Selected: ${file.name}` : locked ? "SVG, PNG, JPG or WebP." : "SVG, PNG, JPG or WebP, up to 10 MB."}
       </span>
     </div>
   );
@@ -92,6 +107,8 @@ function FaviconTool() {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
+  const { locked } = useDemo();
+  const lock = useDemoLock();
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -134,6 +151,7 @@ function FaviconTool() {
         description="Makes favicon.ico (16, 32 and 48 px), PNG favicons, an apple-touch-icon and Android icons from a square-ish mark."
       />
       <ErrorBanner error={error} onDismiss={() => setError(null)} />
+      <fieldset disabled={locked} className="flex min-w-0 flex-col gap-5">
       <FileField
         id="favicon-file"
         label="Image"
@@ -143,10 +161,12 @@ function FaviconTool() {
           setError(problem ? report(problem) : null);
         }}
       />
+      </fieldset>
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
-        <Button type="submit" variant="primary" loading={busy} loadingText="Generating…" icon={<IconDownload className="size-4" />}>
+        <Button type="submit" variant="primary" loading={busy} loadingText="Generating…" icon={<IconDownload className="size-4" />} {...lock}>
           Download favicons (.zip)
         </Button>
+        <DemoNote />
         <span className="text-sm text-fg-muted" role={toastsOn ? undefined : "status"}>
           {notice}
         </span>
@@ -165,6 +185,8 @@ function BackgroundTool() {
   const [preview, setPreview] = useState<{ url: string; w: number; h: number } | null>(null);
   const previewRef = useRef<string | null>(null);
   const report = useApiError();
+  const { locked } = useDemo();
+  const lock = useDemoLock();
   const live = useRef(true);
 
   // Revoke the preview's object URL when it is replaced and on unmount.
@@ -228,6 +250,7 @@ function BackgroundTool() {
       />
       <ErrorBanner error={error} onDismiss={() => setError(null)} />
 
+      <fieldset disabled={locked} className="flex min-w-0 flex-col gap-5">
       <fieldset className="flex min-w-0 flex-col gap-3">
         <legend className={cn(labelClasses, "mb-1.5")}>Size</legend>
         <div className="flex flex-wrap gap-2">
@@ -287,10 +310,13 @@ function BackgroundTool() {
         }}
       />
 
+      </fieldset>
+
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-5">
-        <Button type="submit" variant="primary" loading={busy} loadingText="Generating…">
+        <Button type="submit" variant="primary" loading={busy} loadingText="Generating…" {...lock}>
           Generate background
         </Button>
+        <DemoNote className="ml-1" />
         {preview && (
           <ButtonLink variant="download" href={preview.url} download="background.png">
             Download PNG

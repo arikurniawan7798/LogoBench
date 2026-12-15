@@ -14,6 +14,7 @@ import ComparePage from "../pages/ComparePage";
 import FormsPage from "../pages/FormsPage";
 import Settings from "../pages/Settings";
 import ToolsPage from "../pages/ToolsPage";
+import { AppShell } from "../components/AppShell";
 
 type Handler = () => { status: number; body: unknown };
 /** Stubs global fetch: "METHOD /path" -> handler. Unknown routes fail the test loudly. */
@@ -272,10 +273,37 @@ describe("controls are disabled, with an explanation, in demo mode", () => {
     expect(screen.getByLabelText(/^model name/i, { selector: "#gemini-model" })).toBeDisabled();
   });
 
-  it("Tools stay usable in the demo, with the 2 MB note", () => {
+  it("Tools: both generators are locked, the page still explains them and links to the source", () => {
     inDemo(<ToolsPage />);
-    for (const b of screen.getAllByRole("button", { name: /generate|download/i })) expect(b).not.toHaveAttribute("aria-disabled");
-    expect(screen.getAllByText(/2 MB/).length).toBeGreaterThan(0);
+    expectLocked(screen.getByRole("button", { name: /download favicons/i }));
+    expectLocked(screen.getByRole("button", { name: /generate background/i }));
+    for (const input of [document.getElementById("favicon-file"), document.getElementById("bg-logo"), document.getElementById("bg-width")]) {
+      expect(input).toBeDisabled();
+    }
+    expect(screen.getByText(/switched off in this read-only demo/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /readme on github/i })).toHaveAttribute("href", DEMO.repoUrl);
+    expect(screen.getByText(/favicon\.ico \(16, 32 and 48 px\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/2 MB/)).not.toBeInTheDocument();
+  });
+});
+
+describe("while the server mode is unknown", () => {
+  const unknown = (ui: ReactNode) => render(<DemoProvider value={{ demo: false, unknown: true }}>{ui}</DemoProvider>);
+  it("the sidebar and footer claim neither local nor demo", () => {
+    unknown(
+      <AppShell route={{ page: "tools" }}>
+        <ToolsPage />
+      </AppShell>,
+    );
+    expect(screen.queryByText(/runs locally/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/read-only demo/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/connecting/i)).toBeInTheDocument();
+  });
+  it("the Tools page makes no local claims and is locked", () => {
+    unknown(<ToolsPage />);
+    expect(screen.queryByText(/processed on this machine/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/up to 10 MB/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /download favicons/i })).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -294,6 +322,7 @@ describe("outside demo mode nothing is disabled", () => {
         <ColorsTab projectId="p1" />
         <IdentityTab projectId="p1" />
         <Settings />
+        <ToolsPage />
       </DemoProvider>,
     );
     const rerun = await screen.findByRole("button", { name: /re-run/i });
@@ -310,5 +339,7 @@ describe("outside demo mode nothing is disabled", () => {
     expect(screen.queryByRole("link", { name: /download identity page/i })).not.toBeInTheDocument();
     expect(screen.queryByText(DESC)).not.toBeInTheDocument();
     expect(document.getElementById("demo-disabled-note")).toBeNull();
+    expect(screen.getByRole("button", { name: /download favicons/i })).toBeEnabled();
+    expect(screen.getByText(/processed on this machine/i)).toBeInTheDocument();
   });
 });

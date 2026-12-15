@@ -75,7 +75,13 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
   const menuRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const restoreFocus = useRef(false);
-  const { demo } = useDemo();
+  const { demo, locked } = useDemo();
+  // While the server's mode is not known yet, claim neither "runs locally" nor "demo".
+  const status = demo
+    ? { title: "Read-only public demo", head: "Read-only demo", line: "Sample data, no AI calls.", tone: "info" }
+    : locked
+      ? { title: "Waiting for the server", head: "Connecting…", line: "Checking how this server runs.", tone: "neutral" }
+      : { title: "Runs locally", head: "Runs locally", line: "Only the logo goes to your AI provider.", tone: "success" };
   const activePage: NavPage | null = route.page === "project" ? "home" : route.page === "notfound" ? null : route.page;
 
   const close = useCallback((returnFocus: boolean) => {
@@ -242,15 +248,17 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
           <ThemeSwitch />
           <div
             className="flex items-center gap-2.5 rounded-lg px-2 py-1 md:max-lg:justify-center md:max-lg:px-0"
-            title={demo ? "Read-only public demo" : "Runs locally"}
+            title={status.title}
           >
             <span className="relative grid size-2.5 shrink-0 place-items-center" aria-hidden="true">
-              <span className={cn("absolute inset-0 rounded-full", demo ? "bg-info/30" : "bg-success/30")} />
-              <span className={cn("size-1.5 rounded-full", demo ? "bg-info" : "bg-success")} />
+              <span
+                className={cn("absolute inset-0 rounded-full", status.tone === "info" ? "bg-info/30" : status.tone === "success" ? "bg-success/30" : "bg-fg-subtle/30")}
+              />
+              <span className={cn("size-1.5 rounded-full", status.tone === "info" ? "bg-info" : status.tone === "success" ? "bg-success" : "bg-fg-subtle")} />
             </span>
             <p className="min-w-0 text-xs leading-4 text-fg-muted md:max-lg:sr-only">
-              <span className="font-medium text-fg">{demo ? "Read-only demo" : "Runs locally"}</span>
-              <span className="block">{demo ? "Sample data, no AI calls." : "Only the logo goes to your AI provider."}</span>
+              <span className="font-medium text-fg">{status.head}</span>
+              <span className="block">{status.line}</span>
             </p>
           </div>
         </div>
@@ -311,7 +319,7 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
 
         <footer className="mx-auto w-full max-w-6xl px-4 pb-8 text-xs text-fg-subtle sm:px-6 lg:px-8">
           <p className="border-t border-line pt-5">
-            {demo ? "This is a read-only demo with invented sample brands." : "LogoBench runs locally."} Scores are feedback from a model, not a
+            {demo ? "This is a read-only demo with invented sample brands. " : locked ? "" : "LogoBench runs locally. "}Scores are feedback from a model, not a
             verdict on your work.
           </p>
         </footer>
