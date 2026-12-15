@@ -3,13 +3,13 @@
  * written to read like a careful review so the seeded app looks realistic. Every answer is validated by the same zod
  * schemas the real provider output goes through (FakeProvider -> schema.safeParse).
  */
-import type { AdvancedReview, ReviewResult } from "../../src/review/schema.js";
+import type { AdvancedReview, ReviewResult } from "../review/schema.js";
 
 export type DemoColor = { hex: string; name: string };
 export type DemoBrand = {
   /** Project name shown in the app. */
   name: string;
-  /** Logo files under scripts/demo/logos, oldest first: every entry after the first is uploaded as a new version. */
+  /** Logo files under src/demo/logos, oldest first: every entry after the first is uploaded as a new version. */
   logos: string[];
   brief: string;
   review: ReviewResult;

@@ -9,7 +9,7 @@
  */
 import path from "node:path";
 import { repoRoot } from "../src/config.js";
-import { seedDemo, SeedRefusedError } from "./demo/seed.js";
+import { seedDemo, SeedRefusedError } from "../src/demo/seed.js";
 
 const args = process.argv.slice(2);
 // `npm run seed:demo --force` (without the `--` separator, which Windows PowerShell 5.1 swallows) reaches us as npm config.

@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { request } from "./helpers/request.js";
 import { createApp } from "../src/app.js";
-import { seedDemo, SeedRefusedError } from "../scripts/demo/seed.js";
-import { BRANDS, HALDEN } from "../scripts/demo/content.js";
+import { seedDemo, SeedRefusedError } from "../src/demo/seed.js";
+import { BRANDS, HALDEN } from "../src/demo/content.js";
 
 let dir: string;
 beforeEach(async () => {

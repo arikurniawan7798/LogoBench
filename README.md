@@ -222,9 +222,10 @@ LogoBench/
 │   │   ├── report/          PDF report
 │   │   ├── compare/         2-3 concept comparison
 │   │   ├── routes/          Express routers
+│   │   ├── demo/            demo data set (invented brands, canned answers) and its seeder
 │   │   └── svg.ts, hostcheck.ts, storage.ts, projects.ts, forms.ts, settings.ts, ...
 │   ├── data-static/         curated Google Fonts list
-│   ├── scripts/             seed-demo.ts and the demo brands
+│   ├── scripts/             seed-demo.ts (CLI for the demo data set)
 │   └── tests/               server tests and fixtures
 ├── web/                     React SPA
 │   └── src/                 pages/, components/ui/, api.ts, theme.ts, __tests__/
