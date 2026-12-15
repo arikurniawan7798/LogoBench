@@ -131,7 +131,11 @@ describe("ReviewTab", () => {
 
 describe("Home", () => {
   it("Home shows empty state when no projects", async () => {
-    mockFetch({ "GET /api/projects": () => ({ status: 200, body: [] }) });
+    mockFetch({
+      "GET /api/projects": () => ({ status: 200, body: [] }),
+      // Home also checks whether an AI key is configured (first-run welcome)
+      "GET /api/settings": () => ({ status: 200, body: { provider: "gemini", hasGeminiKey: true } }),
+    });
     render(<Home />);
 
     expect(await screen.findByText(/no logos yet/i)).toBeInTheDocument();

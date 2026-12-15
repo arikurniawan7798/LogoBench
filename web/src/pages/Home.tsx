@@ -1,11 +1,33 @@
-import { useEffect, useState, type DragEvent, type FormEvent } from "react";
-import { api, logoUrl, type ApiError, type Project } from "../api";
+import { useEffect, useId, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { api, logoUrl, type ApiError, type Project, type PublicSettings } from "../api";
 import ErrorBanner from "../components/ErrorBanner";
-import { Badge, Button, Card, cardClasses, cn, EmptyState, IconImage, IconLock, IconLogos, IconUpload, Input, PageHeader, Skeleton } from "../components/ui";
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  cardClasses,
+  cn,
+  EmptyState,
+  IconAlert,
+  IconCheck,
+  IconClose,
+  IconCompass,
+  IconImage,
+  IconLock,
+  IconLogos,
+  IconSearch,
+  IconUpload,
+  Input,
+  PageHeader,
+  Skeleton,
+} from "../components/ui";
 import { useApiError } from "../components/toast";
 import { href, navigate } from "../router";
 import { ACCEPT, checkFile } from "../files";
 import { DemoNote, DEMO_NOTE_ID, useDemo, useDemoLock } from "../components/demo";
+import { dismissTour, filterProjects, FILTER_MIN, homeCards, keyStatus, README_URL, tourDismissed, type KeyStatus } from "../onboarding";
+import { LoadError } from "../components/LoadError";
 
 export default function Home() {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -14,24 +36,52 @@ export default function Home() {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [settings, setSettings] = useState<PublicSettings | null>(null);
+  const [hideTour, setHideTour] = useState(tourDismissed);
+  const [query, setQuery] = useState("");
   const report = useApiError();
   const { demo, locked } = useDemo();
   const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
+    setLoadFailed(false);
     api.listProjects().then(
       (list) => live && setProjects([...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
       (e) => {
         if (!live) return;
         setProjects([]);
+        setLoadFailed(true);
         setError(report(e));
       },
     );
     return () => {
       live = false;
     };
-  }, [report]);
+  }, [report, attempt]);
+
+  // Local mode: is an AI provider set up? (Only a yes/no comes back; the key itself never reaches the browser.)
+  useEffect(() => {
+    if (locked) return;
+    let live = true;
+    api.getSettings().then(
+      (s) => live && setSettings(s),
+      () => {
+        /* the key check is a hint only; the page works without it */
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [locked]);
+
+  const key = keyStatus(settings);
+  const loaded = projects !== null && !loadFailed;
+  const cards = homeCards({ demo, locked, projectCount: loaded ? projects.length : -1, key, tourDismissed: hideTour });
+  const shown = projects ? filterProjects(projects, query) : [];
+  const showFilter = !!projects && projects.length >= FILTER_MIN;
 
   function pick(f: File | undefined) {
     if (!f) return;
@@ -85,6 +135,25 @@ export default function Home() {
       />
 
       <ErrorBanner error={error} onDismiss={() => setError(null)} />
+
+      {loaded && cards.tour && projects.length > 0 && (
+        <DemoTour
+          first={projects[0]}
+          onDismiss={() => {
+            dismissTour();
+            setHideTour(true);
+          }}
+        />
+      )}
+      {loaded && cards.welcome && <Welcome keyStatus={key} provider={settings?.provider} />}
+      {loaded && cards.keyWarning && (
+        <Callout tone="warn" title="AI features need an API key">
+          <p className="text-fg-muted">
+            Reviews and AI suggestions will not run until the server has a Gemini key (or you switch to a local Ollama model). Saved
+            results, mockups and exports keep working. <a href={href.settings()}>Set up a key in Settings</a>.
+          </p>
+        </Callout>
+      )}
 
       <Card as="form" padding="none" className="overflow-hidden" onSubmit={onSubmit} aria-labelledby="upload-title">
         <h2 id="upload-title" className="sr-only">
@@ -182,21 +251,38 @@ export default function Home() {
       </Card>
 
       <section aria-labelledby="history-title" className="flex flex-col gap-4">
-        <div className="flex items-center gap-2">
-          <h2 id="history-title" className="text-lg font-semibold tracking-tight">
-            Your logos
-          </h2>
-          {projects !== null && projects.length > 0 && <Badge>{projects.length}</Badge>}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
+          <div className="flex items-center gap-2">
+            <h2 id="history-title" className="text-lg font-semibold tracking-tight">
+              {demo ? "Sample logos" : "Your logos"}
+            </h2>
+            {loaded && projects.length > 0 && <Badge>{projects.length}</Badge>}
+          </div>
+          {showFilter && <FilterField value={query} onChange={setQuery} total={projects.length} shown={shown.length} />}
         </div>
         {projects === null && <Skeleton label="Loading your logos…" lines={3} variant="cards" />}
-        {projects !== null && projects.length === 0 && (
+        {loadFailed && <LoadError what="your logos" onRetry={() => setAttempt((n) => n + 1)} />}
+        {loaded && projects.length === 0 && (
           <EmptyState icon={<IconLogos />} title="No logos yet">
             Upload one above and it will show up here, with its reviews and identity work.
           </EmptyState>
         )}
-        {projects !== null && projects.length > 0 && (
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] sm:gap-4">
-            {projects.map((p) => {
+        {loaded && projects.length > 0 && shown.length === 0 && (
+          <EmptyState
+            icon={<IconSearch />}
+            title={<>No logos match &ldquo;{query.trim()}&rdquo;</>}
+            action={
+              <Button size="sm" onClick={() => setQuery("")}>
+                Clear filter
+              </Button>
+            }
+          >
+            Try part of the name, or clear the filter to see all {projects.length} logos.
+          </EmptyState>
+        )}
+        {loaded && shown.length > 0 && (
+          <ul aria-label={demo ? "Sample logos" : "Your logos"} className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] sm:gap-4">
+            {shown.map((p) => {
               const latest = p.versions[p.versions.length - 1];
               return (
                 <li key={p.id}>
@@ -211,7 +297,10 @@ export default function Home() {
                       <img
                         src={logoUrl(p.id, latest?.id)}
                         alt=""
+                        width={320}
+                        height={240}
                         loading="lazy"
+                        decoding="async"
                         className="absolute inset-0 size-full object-contain p-4 transition-transform sm:p-7 duration-200 group-hover:scale-[1.03]"
                       />
                     </span>
@@ -231,6 +320,177 @@ export default function Home() {
           </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+/* ---------- onboarding ---------- */
+
+function Step({ n, done, warn, title, children }: { n: number; done?: boolean; warn?: boolean; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-3.5">
+      <span
+        className={cn(
+          "grid size-8 shrink-0 place-items-center rounded-full text-sm font-semibold",
+          done
+            ? "bg-success-soft text-success ring-1 ring-success-line"
+            : warn
+              ? "bg-warn-soft text-warn ring-1 ring-warn-line"
+              : "bg-surface text-accent-text ring-1 ring-accent-line",
+        )}
+        aria-hidden="true"
+      >
+        {done ? <IconCheck className="size-4" /> : warn ? <IconAlert className="size-4" /> : n}
+      </span>
+      <div className="min-w-0 flex-1 pt-1">
+        <p className="text-sm font-semibold text-fg">
+          <span className="sr-only">
+            Step {n}
+            {done ? " (done)" : ""}:{" "}
+          </span>
+          {title}
+        </p>
+        <div className="mt-1 flex flex-col gap-1 text-sm leading-6 text-fg-muted">{children}</div>
+      </div>
+    </li>
+  );
+}
+
+/** Local first run: what to do, in order, with the server's key status as step 1. */
+function Welcome({ keyStatus: key, provider }: { keyStatus: KeyStatus; provider?: string }) {
+  const id = useId();
+  return (
+    <Card as="section" aria-labelledby={id} className="relative overflow-hidden">
+      <span className="absolute inset-x-0 top-0 h-1 bg-accent" aria-hidden="true" />
+      <h2 id={id} className="text-lg font-semibold tracking-tight text-fg">
+        Welcome to LogoBench
+      </h2>
+      <p className="mt-1 text-sm text-fg-muted">Three steps from an empty bench to a client-ready identity.</p>
+      <ol className="mt-5 flex flex-col gap-4">
+        <Step n={1} done={key === "ok"} warn={key === "missing"} title="Add an AI key">
+          {key === "ok" ? (
+            <p>{provider === "ollama" ? "Using a local Ollama model: no key needed." : "Your Gemini API key is configured on the server."}</p>
+          ) : key === "missing" ? (
+            <>
+              <p className="font-medium text-warn">No API key configured yet.</p>
+              <p>
+                Put <code>GEMINI_API_KEY=…</code> in the <code>.env</code> file at the project root and restart the server (a free-tier
+                key works), or switch to a local Ollama model.
+              </p>
+              <p className="flex flex-wrap gap-x-4 gap-y-1">
+                <a href={href.settings()}>Open Settings</a>
+                <a href={README_URL} target="_blank" rel="noopener noreferrer">
+                  Setup steps in the README
+                </a>
+              </p>
+            </>
+          ) : (
+            <p>Checking the server&rsquo;s AI setup…</p>
+          )}
+        </Step>
+        <Step n={2} title="Upload a logo">
+          <p>Drop an SVG, PNG, JPG or WebP in the box below. An SVG also unlocks the recolored and vector exports.</p>
+        </Step>
+        <Step n={3} title="Explore the tabs">
+          <p>Review scores the mark; Colors, Type and Mockups build the identity; Export and Identity hand you the files.</p>
+        </Step>
+      </ol>
+    </Card>
+  );
+}
+
+const TOUR = [
+  { tab: "review", label: "Review", note: "five scores with reasons and a brand-personality read" },
+  { tab: "colors", label: "Colors", note: "the palette in roles, with HEX, RGB, CMYK and contrast" },
+  { tab: "mockups", label: "Mockups", note: "website, phone, app icon, favicon and business card" },
+  { tab: "identity", label: "Identity zip", note: "download the offline one-page brand identity" },
+  { tab: "advanced", label: "PDF report", note: "on the Advanced tab, with fixes and a checklist" },
+] as const;
+
+/** The read-only demo: what to click, linked straight into the newest sample logo. Dismissible (remembered). */
+function DemoTour({ first, onDismiss }: { first: Project; onDismiss: () => void }) {
+  const id = useId();
+  return (
+    <Card as="section" aria-labelledby={id} className="relative overflow-hidden">
+      <span className="absolute inset-x-0 top-0 h-1 bg-accent" aria-hidden="true" />
+      <div className="flex items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text" aria-hidden="true">
+          <IconCompass className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id={id} className="text-base font-semibold tracking-tight text-fg">
+            How to explore this demo
+          </h2>
+          <p className="mt-0.5 text-sm text-fg-muted">
+            Open any sample logo below, or jump straight into <span className="font-medium text-fg">{first.name}</span>:
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="-mr-2 -mt-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-fg-muted hover:bg-accent-soft hover:text-accent-text pointer-coarse:size-11"
+          aria-label="Hide this guide"
+          title="Hide this guide"
+        >
+          <IconClose className="size-4" />
+        </button>
+      </div>
+      <ol className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {TOUR.map((t, i) => (
+          <li key={t.tab} className="flex items-start gap-2.5 rounded-lg border border-line bg-subtle px-3 py-2.5 text-sm">
+            <span
+              className="mt-px grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[0.6875rem] font-semibold text-accent-ink"
+              aria-hidden="true"
+            >
+              {i + 1}
+            </span>
+            <span className="min-w-0 leading-5">
+              <a href={href.project(first.id, t.tab)}>{t.label}</a>
+              <span className="text-fg-muted">: {t.note}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 text-xs leading-5 text-fg-muted">
+        Everything is read-only here: browse freely and download the files.{" "}
+        <span className="pointer-coarse:hidden">
+          Press <kbd className="rounded border border-line-strong bg-surface px-1 font-sans">?</kbd> for keyboard shortcuts.
+        </span>
+      </p>
+    </Card>
+  );
+}
+
+/** Client-side filter over the logo grid (shown from FILTER_MIN logos). "/" focuses it; Esc clears it. */
+function FilterField({ value, onChange, total, shown }: { value: string; onChange: (v: string) => void; total: number; shown: number }) {
+  return (
+    <div className="flex w-full items-center gap-3 sm:ml-auto sm:w-auto">
+      <div className="relative w-full sm:w-64">
+        <IconSearch className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-fg-subtle" />
+        <Input
+          id="logo-filter"
+          type="search"
+          label="Filter logos"
+          hideLabel
+          placeholder="Filter logos…"
+          autoComplete="off"
+          spellCheck={false}
+          data-shortcut-search=""
+          aria-keyshortcuts="/"
+          className="pl-9"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && value) {
+              e.preventDefault();
+              onChange("");
+            }
+          }}
+        />
+      </div>
+      <p className="shrink-0 text-xs tabular-nums text-fg-muted" aria-live="polite">
+        {value.trim() ? `${shown} of ${total} logos` : <span className="max-sm:hidden pointer-coarse:hidden">Press / to filter</span>}
+      </p>
     </div>
   );
 }

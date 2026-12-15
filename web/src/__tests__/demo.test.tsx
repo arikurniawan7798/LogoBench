@@ -178,7 +178,8 @@ describe("controls are disabled, with an explanation, in demo mode", () => {
   it("Home: the upload dropzone, name and Upload logo", async () => {
     mockFetch({ "GET /api/projects": ok([project("p1", "Halden Roasters")]) });
     inDemo(<Home />);
-    expect(await screen.findByText("Halden Roasters")).toBeInTheDocument();
+    // the demo guide above the grid also names the newest logo, so look inside the grid
+    expect(within(await screen.findByRole("list", { name: /sample logos/i })).getByText("Halden Roasters")).toBeInTheDocument();
     expectLocked(screen.getByRole("button", { name: /upload logo/i }));
     expect(document.getElementById("logo-file")).toBeDisabled();
     expect(document.getElementById("logo-file")).toHaveAccessibleDescription(DESC);
