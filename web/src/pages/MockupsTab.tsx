@@ -4,6 +4,7 @@ import ErrorBanner from "../components/ErrorBanner";
 import { Button, ButtonLink, Card, cn, Dialog, IconAlert, IconExpand, IconRefresh, PageHeader, Skeleton } from "../components/ui";
 import { useApiError } from "../components/toast";
 import { href } from "../router";
+import { useDemoLock } from "../components/demo";
 
 type Status = "loading" | "loaded" | "error";
 
@@ -40,6 +41,7 @@ export default function MockupsTab({
   const [zoom, setZoom] = useState<MockupSpec | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const report = useApiError();
+  const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
@@ -102,8 +104,9 @@ export default function MockupsTab({
               <span aria-hidden="true">—</span>{" "}
               <button
                 type="button"
-                className="rounded font-medium text-accent-text underline decoration-accent-text/40 underline-offset-2 hover:decoration-accent-text"
+                className="rounded font-medium text-accent-text underline decoration-accent-text/40 underline-offset-2 hover:decoration-accent-text disabled:cursor-not-allowed disabled:text-fg-muted disabled:no-underline"
                 onClick={onRename}
+                {...lock}
               >
                 Rename<span className="sr-only"> logo</span>
               </button>

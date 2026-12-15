@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type ApiError, type PublicSettings, type SettingsInput } from "../api";
 import ErrorBanner from "../components/ErrorBanner";
-import { Badge, Button, Card, CardHeader, cn, IconAlert, IconCheck, Input, PageHeader, Skeleton } from "../components/ui";
+import { Badge, Button, Callout, Card, CardHeader, cn, IconAlert, IconCheck, Input, PageHeader, Skeleton } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
+import { DemoNote, useDemo, useDemoLock } from "../components/demo";
 
 export default function Settings() {
   const [saved, setSaved] = useState<PublicSettings | null>(null);
@@ -13,6 +14,8 @@ export default function Settings() {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
+  const { demo } = useDemo();
+  const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
@@ -74,10 +77,20 @@ export default function Settings() {
 
       <ErrorBanner error={error} onDismiss={() => setError(null)} />
 
+      {demo && (
+        <Callout tone="info" title="Settings are read-only in this demo">
+          <p className="text-fg-muted">
+            No AI provider is connected here, so nothing is sent to a model. Run LogoBench on your own machine with a Gemini key or a
+            local Ollama model to review your own logos.
+          </p>
+        </Callout>
+      )}
+
       {!form && !error && <Skeleton label="Loading settings…" lines={4} />}
 
       {form && saved && (
         <form onSubmit={onSubmit} className="flex flex-col gap-6">
+          <fieldset disabled={demo} className="flex min-w-0 flex-col gap-6">
           <Card as="fieldset" className="min-w-0">
             <legend className="sr-only">AI provider</legend>
             <CardHeader level={2} title="AI provider" description="Which service reviews your logos and suggests colors and type." />
@@ -185,10 +198,13 @@ export default function Settings() {
             </Card>
           </div>
 
+          </fieldset>
+
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" variant="primary" loading={saving} loadingText="Saving…">
+            <Button type="submit" variant="primary" loading={saving} loadingText="Saving…" {...lock}>
               Save settings
             </Button>
+            <DemoNote />
             {/* With toasts on, the success toast is the announcer; this stays as a visible note. */}
             <span role={toastsOn ? undefined : "status"} className="text-sm text-fg-muted">
               {notice}

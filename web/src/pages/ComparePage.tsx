@@ -30,6 +30,7 @@ import {
 import { useApiError } from "../components/toast";
 import { DIMENSION_COPY } from "../components/ScoreList";
 import { href } from "../router";
+import { DemoNote, useDemoLock } from "../components/demo";
 
 const MIN = 2;
 const MAX = 3;
@@ -47,6 +48,7 @@ export default function ComparePage() {
   const [briefNote, setBriefNote] = useState("");
   const [loadingBrief, setLoadingBrief] = useState(false);
   const report = useApiError();
+  const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
@@ -265,10 +267,11 @@ export default function ComparePage() {
             )}
           </div>
           <div className="flex flex-col gap-4 border-t border-line pt-5">
-            <div>
-              <Button type="submit" variant="primary" loading={running} loadingText="Comparing…" icon={<IconCompare className="size-4" />}>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit" variant="primary" loading={running} loadingText="Comparing…" icon={<IconCompare className="size-4" />} {...lock}>
                 Compare logos
               </Button>
+              <DemoNote>Disabled in the read-only demo: open the stored comparison below</DemoNote>
             </div>
             <BusyPanel active={running} message="Asking the model to compare your logos…" />
           </div>
@@ -292,7 +295,7 @@ export default function ComparePage() {
                   <Button size="sm" onClick={() => open(h.id)}>
                     Open
                   </Button>
-                  <Button size="sm" variant="danger" onClick={() => remove(h.id)} aria-label={`Delete comparison from ${formatDate(h.createdAt)}`}>
+                  <Button size="sm" variant="danger" onClick={() => remove(h.id)} aria-label={`Delete comparison from ${formatDate(h.createdAt)}`} {...lock}>
                     Delete
                   </Button>
                 </span>

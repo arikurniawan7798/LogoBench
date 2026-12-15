@@ -32,6 +32,7 @@ import {
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
 import ScoreList from "../components/ScoreList";
 import { href } from "../router";
+import { DemoNote, useDemo, useDemoLock } from "../components/demo";
 
 const PRIORITIES: { id: Priority; label: string }[] = [
   { id: "high", label: "High priority" },
@@ -40,15 +41,27 @@ const PRIORITIES: { id: Priority; label: string }[] = [
 ];
 
 export default function AdvancedTab({ projectId }: { projectId: string }) {
-  const [result, setResult] = useState<{ data: AdvancedResult; cached: boolean } | null>(null);
+  const [result, setResult] = useState<{ data: AdvancedResult; cached: boolean; createdAt?: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const report = useApiError();
+  const lock = useDemoLock();
 
+  // Show the stored advanced review for the current version, if there is one (read-only: never asks the model).
   useEffect(() => {
+    let live = true;
     setResult(null);
     setError(null);
-  }, [projectId]);
+    api.getAdvancedReview(projectId).then(
+      (r) => {
+        if (live && r) setResult((cur) => cur ?? { data: r.result, cached: r.cached, createdAt: r.createdAt });
+      },
+      (e) => live && setError(report(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [projectId, report]);
 
   async function run(force: boolean) {
     if (running) return;
@@ -86,12 +99,21 @@ export default function AdvancedTab({ projectId }: { projectId: string }) {
                 cached
               </Badge>
             )}
+            {result?.createdAt && <span className="text-xs text-fg-muted">Reviewed {formatDate(result.createdAt)}</span>}
+            <DemoNote />
             {result ? (
-              <Button onClick={() => run(true)} loading={running} loadingText="Reviewing…" icon={<IconRefresh className="size-4" />}>
+              <Button onClick={() => run(true)} loading={running} loadingText="Reviewing…" icon={<IconRefresh className="size-4" />} {...lock}>
                 Re-run
               </Button>
             ) : (
-              <Button variant="primary" onClick={() => run(false)} loading={running} loadingText="Reviewing…" icon={<IconSparkles className="size-4" />}>
+              <Button
+                variant="primary"
+                onClick={() => run(false)}
+                loading={running}
+                loadingText="Reviewing…"
+                icon={<IconSparkles className="size-4" />}
+                {...lock}
+              >
                 Run advanced review
               </Button>
             )}
@@ -212,6 +234,8 @@ function BriefPanel({ projectId }: { projectId: string }) {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
+  const { demo } = useDemo();
+  const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
@@ -297,6 +321,7 @@ function BriefPanel({ projectId }: { projectId: string }) {
                 rows={4}
                 maxLength={MAX_BRIEF_CHARS}
                 value={free}
+                readOnly={demo}
                 onChange={(e) => setFree(e.target.value)}
                 hint={
                   <>
@@ -308,9 +333,10 @@ function BriefPanel({ projectId }: { projectId: string }) {
                 }
               />
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" disabled={busy !== null} loading={busy === "brief"} loadingText="Saving…">
+                <Button type="submit" disabled={busy !== null} loading={busy === "brief"} loadingText="Saving…" {...lock}>
                   Save brief
                 </Button>
+                <DemoNote />
                 <p className="text-sm text-fg-muted" role={toastsOn ? undefined : "status"}>
                   {notice}
                 </p>
@@ -377,10 +403,11 @@ function BriefPanel({ projectId }: { projectId: string }) {
                       );
                     })}
                     {template && (
-                      <div>
-                        <Button type="submit" disabled={busy !== null} loading={busy === "form"} loadingText="Saving…">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button type="submit" disabled={busy !== null} loading={busy === "form"} loadingText="Saving…" {...lock}>
                           Add answers to brief
                         </Button>
+                        <DemoNote />
                       </div>
                     )}
                   </form>
@@ -408,3 +435,8 @@ function BriefPanel({ projectId }: { projectId: string }) {
 
 const SUMMARY =
   "flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium text-fg hover:text-accent-text [&::-webkit-details-marker]:hidden";
+
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}

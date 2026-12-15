@@ -3,6 +3,7 @@ import { PROJECT_NAME_MAX, projectNameProblem } from "../api";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Field";
 import { IconPencil } from "./ui/icons";
+import { useDemoLock } from "./demo";
 
 /**
  * The project's <h1> with inline rename. "Rename" swaps the title for a labelled input (focused, text selected);
@@ -31,6 +32,7 @@ export default function ProjectTitle({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
   const id = useId();
+  const lock = useDemoLock();
 
   // While closed, the draft tracks the saved name, so the editor always opens with it (however it was opened).
   useEffect(() => {
@@ -87,7 +89,7 @@ export default function ProjectTitle({
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight text-fg sm:text-[1.75rem] sm:leading-9">{name}</h1>
-        <Button ref={buttonRef} variant="ghost" size="sm" icon={<IconPencil className="size-4" />} onClick={onStart}>
+        <Button ref={buttonRef} variant="ghost" size="sm" icon={<IconPencil className="size-4" />} onClick={onStart} {...lock}>
           Rename<span className="sr-only"> logo</span>
         </Button>
       </div>

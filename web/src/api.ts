@@ -61,7 +61,12 @@ export type PublicSettings = {
   ollamaModel: string;
   ollamaUrl: string;
   hasGeminiKey: boolean;
+  /** Only present (true) on the read-only public demo. */
+  demo?: boolean;
 };
+
+/** GET /api/config: whether this server is the read-only public demo, and its source link. */
+export type AppConfig = { demo: boolean; repoUrl?: string };
 /** PUT /api/settings body. geminiKey is deliberately omitted: the server keeps any saved/env key when it is absent. */
 export type SettingsInput = Pick<PublicSettings, "provider" | "geminiModel" | "ollamaModel" | "ollamaUrl">;
 
@@ -73,6 +78,8 @@ export type AdvancedResult = ReviewResult & {
   presentationIdeas: string[];
 };
 export type AdvancedResponse = { result: AdvancedResult; cached: boolean };
+/** GET /api/projects/:id/advanced (always a stored review). */
+export type StoredAdvancedResponse = AdvancedResponse & { createdAt: string };
 
 /** server/src/colors/roles.ts. cmyk is a naive conversion: approximate, not print-accurate. */
 export type RGB = [number, number, number];
@@ -161,7 +168,9 @@ export type ApiErrorCode =
   | "UNSUPPORTED_MEDIA"
   | "INVALID"
   | "SERVER"
-  | "OFFLINE";
+  | "OFFLINE"
+  | "DEMO_MODE"
+  | "TOO_MANY_REQUESTS";
 
 export type ApiError = { code: ApiErrorCode | string; message: string; retryAfterSec?: number; status?: number };
 
@@ -321,6 +330,8 @@ export const api = {
   runReview: (id: string, opts: { force?: boolean } = {}) =>
     request<ReviewResponse>(`/api/projects/${enc(id)}/review`, json("POST", opts.force ? { force: true } : {})),
 
+  getConfig: () => request<AppConfig>("/api/config"),
+
   getSettings: () => request<PublicSettings>("/api/settings"),
 
   saveSettings: (s: SettingsInput) => request<PublicSettings>("/api/settings", json("PUT", s)),
@@ -328,6 +339,15 @@ export const api = {
   // ---- advanced review + brief ----
   runAdvancedReview: (id: string, opts: { force?: boolean } = {}) =>
     request<AdvancedResponse>(`/api/projects/${enc(id)}/advanced-review`, json("POST", opts.force ? { force: true } : {})),
+  /** Stored advanced review for the current version, or null when there is none (server answers 404). */
+  async getAdvancedReview(id: string): Promise<StoredAdvancedResponse | null> {
+    try {
+      return await request<StoredAdvancedResponse>(`/api/projects/${enc(id)}/advanced`);
+    } catch (e) {
+      if (e instanceof ApiRequestError && e.status === 404) return null;
+      throw e;
+    }
+  },
   getBrief: (id: string) => request<BriefResponse>(`/api/projects/${enc(id)}/brief`),
   /** Saves the free-text part. */
   saveBrief: (id: string, text: string) => request<BriefResponse>(`/api/projects/${enc(id)}/brief`, json("PUT", { text })),

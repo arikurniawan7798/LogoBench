@@ -4,6 +4,7 @@ import ErrorBanner from "../components/ErrorBanner";
 import { BusyPanel } from "../components/loading";
 import { Button, Callout, Card, CardHeader, cn, IconPencil, IconSparkles, Input, PageHeader, Skeleton } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
+import { DemoNote, useDemoLock } from "../components/demo";
 import { contrastRatio, HEX_RE, inkOn, luminance, makeSwatch, safeHex } from "../color";
 
 type Slot = { key: string; label: string; role: "main" | "support" | "neutral"; index: number; swatch: Swatch };
@@ -42,6 +43,7 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
+  const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
@@ -137,9 +139,12 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
           </>
         }
         actions={
-          <Button onClick={suggest} disabled={busy !== null} loading={busy === "suggest"} loadingText="Asking the model…" icon={<IconSparkles className="size-4" />}>
-            Suggest with AI
-          </Button>
+          <>
+            <DemoNote />
+            <Button onClick={suggest} disabled={busy !== null} loading={busy === "suggest"} loadingText="Asking the model…" icon={<IconSparkles className="size-4" />} {...lock}>
+              Suggest with AI
+            </Button>
+          </>
         }
       />
       <BusyPanel active={busy === "suggest"} message="Asking the model to name your colors and pick the main one…" />
@@ -185,6 +190,7 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
                       disabled={busy !== null}
                       aria-label={`Edit ${slot.label}${slot.role === "main" ? " color" : ""}`}
                       icon={<IconPencil className="size-4" />}
+                      {...lock}
                     >
                       Edit
                     </Button>

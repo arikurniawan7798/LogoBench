@@ -27,6 +27,7 @@ import {
   type Tone,
 } from "../components/ui";
 import { useApiError, useToast } from "../components/toast";
+import { DemoNote, useDemo, useDemoLock } from "../components/demo";
 
 const STEP_COPY: Record<IdentityStep, { label: string; detail: string }> = {
   review: { label: "Review", detail: "Scores and brand personality (reuses a cached review when nothing changed)." },
@@ -61,6 +62,8 @@ export default function IdentityTab({ projectId }: { projectId: string }) {
   const abortRef = useRef<AbortController | null>(null);
   const report = useApiError();
   const toast = useToast();
+  const { demo } = useDemo();
+  const lock = useDemoLock();
 
   // Abort an in-flight run when the tab unmounts or the project changes.
   useEffect(() => {
@@ -158,11 +161,25 @@ export default function IdentityTab({ projectId }: { projectId: string }) {
           </p>
         }
         actions={
-          <Button variant="primary" onClick={run} loading={running} loadingText="Creating…" icon={<IconSparkles className="size-4" />}>
-            {phase === "idle" ? "Create identity" : "Create identity again"}
-          </Button>
+          <>
+            <DemoNote />
+            <Button variant="primary" onClick={run} loading={running} loadingText="Creating…" icon={<IconSparkles className="size-4" />} {...lock}>
+              {phase === "idle" ? "Create identity" : "Create identity again"}
+            </Button>
+          </>
         }
       />
+
+      {demo && (
+        <Callout tone="info" title="Download the identity page built from the saved sample data">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <ButtonLink variant="primary" href={urls.identityZip(projectId)} download icon={<IconDownload className="size-4" />}>
+              Download identity page (.zip)
+            </ButtonLink>
+            <span className="text-sm text-fg-muted">Unzip and open index.html; it works offline.</span>
+          </div>
+        </Callout>
+      )}
 
       <BusyPanel active={running} message="Creating the identity. Each AI step can take up to a minute." />
 

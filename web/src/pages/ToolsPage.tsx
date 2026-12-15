@@ -16,7 +16,8 @@ import {
   PageHeader,
 } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
-import { ACCEPT, checkFile } from "../files";
+import { ACCEPT, checkFile, DEMO_MAX_BYTES } from "../files";
+import { useDemo } from "../components/demo";
 import { HEX_RE } from "../color";
 
 const PRESETS = [
@@ -46,6 +47,7 @@ export default function ToolsPage() {
 }
 
 function FileField({ id, label, file, onPick }: { id: string; label: string; file: File | null; onPick: (f: File | null, problem: ApiError | null) => void }) {
+  const { demo } = useDemo();
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className={labelClasses}>
@@ -63,12 +65,12 @@ function FileField({ id, label, file, onPick }: { id: string; label: string; fil
         )}
         onChange={(e) => {
           const f = e.target.files?.[0] ?? null;
-          const problem = f ? checkFile(f) : null;
+          const problem = f ? checkFile(f, demo ? DEMO_MAX_BYTES : undefined) : null;
           onPick(problem ? null : f, problem);
         }}
       />
       <span id={`${id}-hint`} className={hintClasses}>
-        {file ? `Selected: ${file.name}` : "SVG, PNG, JPG or WebP, up to 10 MB."}
+        {file ? `Selected: ${file.name}` : demo ? "SVG, PNG, JPG or WebP, up to 2 MB in this demo. Nothing is stored." : "SVG, PNG, JPG or WebP, up to 10 MB."}
       </span>
     </div>
   );

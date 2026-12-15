@@ -5,6 +5,7 @@ import { BusyPanel } from "../components/loading";
 import { Badge, Button, Card, CardHeader, Chip, EmptyState, IconRefresh, IconSparkles, PageHeader, Skeleton } from "../components/ui";
 import { useApiError } from "../components/toast";
 import ScoreList from "../components/ScoreList";
+import { DemoNote, useDemoLock } from "../components/demo";
 
 const PERSONALITY_LABELS: Record<keyof Personality, string> = {
   presence: "Presence",
@@ -25,6 +26,7 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const report = useApiError();
+  const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
@@ -69,9 +71,12 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
           icon={<IconSparkles />}
           title="No review yet"
           action={
-            <Button variant="primary" onClick={() => run(false)} loading={running} loadingText="Reviewing…" icon={<IconSparkles className="size-4" />}>
-              Run review
-            </Button>
+            <div className="flex flex-col items-center gap-2">
+              <Button variant="primary" onClick={() => run(false)} loading={running} loadingText="Reviewing…" icon={<IconSparkles className="size-4" />} {...lock}>
+                Run review
+              </Button>
+              <DemoNote />
+            </div>
           }
         >
           Ask the model for a first read: five scores out of 10, each with a reason, and a sketch of the brand personality the mark
@@ -95,7 +100,8 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
                   </Badge>
                 )}
                 {state.createdAt && <span className="text-xs text-fg-muted">Reviewed {formatDate(state.createdAt)}</span>}
-                <Button onClick={() => run(true)} loading={running} loadingText="Reviewing…" icon={<IconRefresh className="size-4" />}>
+                <DemoNote />
+                <Button onClick={() => run(true)} loading={running} loadingText="Reviewing…" icon={<IconRefresh className="size-4" />} {...lock}>
                   Re-run
                 </Button>
               </>

@@ -20,6 +20,7 @@ import {
   Textarea,
 } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
+import { DemoNote, useDemo, useDemoLock } from "../components/demo";
 
 const TYPE_LABELS: Record<QuestionType, string> = { text: "Short answer", longtext: "Long answer", choice: "Multiple choice" };
 const MAX_QUESTIONS = 30;
@@ -70,6 +71,8 @@ export default function FormsPage() {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
+  const { demo } = useDemo();
+  const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
@@ -176,9 +179,12 @@ export default function FormsPage() {
         }
         actions={
           templates !== null && !draft ? (
-            <Button variant="primary" onClick={startNew} icon={<IconPlus className="size-4" />}>
-              New template
-            </Button>
+            <>
+              <DemoNote />
+              <Button variant="primary" onClick={startNew} icon={<IconPlus className="size-4" />} {...lock}>
+                New template
+              </Button>
+            </>
           ) : undefined
         }
       />
@@ -209,10 +215,11 @@ export default function FormsPage() {
                     </span>
                   </div>
                   <span className="mt-auto flex gap-2">
-                    <Button size="sm" onClick={() => startEdit(t)} disabled={saving} aria-label={`Edit ${t.title}`} icon={<IconPencil className="size-4" />}>
-                      Edit
+                    {/* In the demo, Edit becomes View: the editor opens read-only so the questions can still be read. */}
+                    <Button size="sm" onClick={() => startEdit(t)} disabled={saving} aria-label={`${demo ? "View" : "Edit"} ${t.title}`} icon={<IconPencil className="size-4" />}>
+                      {demo ? "View" : "Edit"}
                     </Button>
-                    <Button size="sm" variant="danger" onClick={() => remove(t)} disabled={saving} aria-label={`Delete ${t.title}`} icon={<IconTrash className="size-4" />}>
+                    <Button size="sm" variant="danger" onClick={() => remove(t)} disabled={saving} aria-label={`Delete ${t.title}`} icon={<IconTrash className="size-4" />} {...lock}>
                       Delete
                     </Button>
                   </span>
@@ -229,7 +236,8 @@ export default function FormsPage() {
 
       {draft && (
         <Card as="form" onSubmit={onSave} noValidate aria-labelledby="editor-title" className="flex flex-col gap-5">
-          <CardHeader flush level={2} id="editor-title" title={draft.id ? "Edit template" : "New template"} />
+          <CardHeader flush level={2} id="editor-title" title={demo ? "View template" : draft.id ? "Edit template" : "New template"} />
+          <fieldset disabled={demo} className="flex min-w-0 flex-col gap-5">
           <Input
             id="tpl-title"
             label="Template title"
@@ -317,6 +325,7 @@ export default function FormsPage() {
               Add question
             </Button>
           </div>
+          </fieldset>
 
           {problem && (
             <p className="text-sm font-medium text-danger" role="alert">
@@ -324,13 +333,14 @@ export default function FormsPage() {
             </p>
           )}
 
-          <div className="flex flex-wrap gap-2 border-t border-line pt-5">
-            <Button type="submit" variant="primary" loading={saving} loadingText="Saving…">
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-5">
+            <Button type="submit" variant="primary" loading={saving} loadingText="Saving…" {...lock}>
               Save template
             </Button>
             <Button onClick={() => setDraft(null)} disabled={saving}>
-              Cancel
+              {demo ? "Close" : "Cancel"}
             </Button>
+            <DemoNote className="ml-1" />
           </div>
         </Card>
       )}

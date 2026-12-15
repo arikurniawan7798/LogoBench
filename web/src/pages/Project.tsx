@@ -7,6 +7,7 @@ import { usePageTitle } from "../components/AppShell";
 import { useApiError, useToast } from "../components/toast";
 import { ACCEPT, checkFile } from "../files";
 import { href, navigate } from "../router";
+import { DemoNote, DEMO_NOTE_ID, useDemo, useDemoLock } from "../components/demo";
 import ReviewTab from "./ReviewTab";
 import AdvancedTab from "./AdvancedTab";
 import ColorsTab from "./ColorsTab";
@@ -32,6 +33,8 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
   const [renaming, setRenaming] = useState(false);
   const report = useApiError();
   const toast = useToast();
+  const { demo } = useDemo();
+  const lock = useDemoLock();
   const uploadingRef = useRef(false); // double-submit guard (state updates are async)
   const idRef = useRef(id);
   const active = TABS.some((t) => t.id === tab) ? tab : "review";
@@ -151,15 +154,18 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
             className="sr-only peer"
             type="file"
             accept={ACCEPT}
-            disabled={uploading}
+            disabled={uploading || demo}
+            aria-describedby={demo ? DEMO_NOTE_ID : undefined}
             onChange={onNewVersion}
           />
           <label
             htmlFor="new-version-file"
+            title={lock.title}
             className={cn(
               buttonClasses({ variant: "secondary" }),
               "cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring",
               uploading && "pointer-events-none opacity-55",
+              demo && "cursor-not-allowed opacity-55 hover:border-line-strong hover:bg-surface hover:text-fg",
             )}
             aria-busy={uploading}
           >
@@ -175,7 +181,11 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
               </>
             )}
           </label>
-          <p className="text-xs text-fg-muted">SVG, PNG, JPG or WebP, up to 10 MB. Tabs refresh for the new version.</p>
+          {demo ? (
+            <DemoNote />
+          ) : (
+            <p className="text-xs text-fg-muted">SVG, PNG, JPG or WebP, up to 10 MB. Tabs refresh for the new version.</p>
+          )}
         </div>
       </Card>
 

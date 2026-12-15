@@ -8,6 +8,7 @@ import FormsPage from "./pages/FormsPage";
 import ToolsPage from "./pages/ToolsPage";
 import { ToastProvider } from "./components/toast";
 import { AppShell } from "./components/AppShell";
+import { DemoProvider } from "./components/demo";
 import { ButtonLink, EmptyState, IconLogos } from "./components/ui";
 
 function Page({ route }: { route: Route }) {
@@ -50,10 +51,12 @@ export default function App() {
   }, [route.page]);
 
   return (
-    <ToastProvider>
-      <AppShell route={route}>
-        <Page route={route} />
-      </AppShell>
-    </ToastProvider>
+    <DemoProvider>
+      <ToastProvider>
+        <AppShell route={route}>
+          <Page route={route} />
+        </AppShell>
+      </ToastProvider>
+    </DemoProvider>
   );
 }

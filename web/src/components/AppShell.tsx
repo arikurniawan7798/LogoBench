@@ -11,6 +11,7 @@ import {
 } from "react";
 import { href, type Route } from "../router";
 import ThemeSwitch from "./ThemeSwitch";
+import { DemoBanner, useDemo } from "./demo";
 import { GlobalProgress } from "./loading";
 import { cn } from "./ui/cn";
 import { buttonClasses } from "./ui/Button";
@@ -74,6 +75,7 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
   const menuRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const restoreFocus = useRef(false);
+  const { demo } = useDemo();
   const activePage: NavPage | null = route.page === "project" ? "home" : route.page === "notfound" ? null : route.page;
 
   const close = useCallback((returnFocus: boolean) => {
@@ -238,14 +240,17 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-line p-3 md:max-lg:px-2">
           <ThemeSwitch />
-          <div className="flex items-center gap-2.5 rounded-lg px-2 py-1 md:max-lg:justify-center md:max-lg:px-0" title="Runs locally">
+          <div
+            className="flex items-center gap-2.5 rounded-lg px-2 py-1 md:max-lg:justify-center md:max-lg:px-0"
+            title={demo ? "Read-only public demo" : "Runs locally"}
+          >
             <span className="relative grid size-2.5 shrink-0 place-items-center" aria-hidden="true">
-              <span className="absolute inset-0 rounded-full bg-success/30" />
-              <span className="size-1.5 rounded-full bg-success" />
+              <span className={cn("absolute inset-0 rounded-full", demo ? "bg-info/30" : "bg-success/30")} />
+              <span className={cn("size-1.5 rounded-full", demo ? "bg-info" : "bg-success")} />
             </span>
             <p className="min-w-0 text-xs leading-4 text-fg-muted md:max-lg:sr-only">
-              <span className="font-medium text-fg">Runs locally</span>
-              <span className="block">Only the logo goes to your AI provider.</span>
+              <span className="font-medium text-fg">{demo ? "Read-only demo" : "Runs locally"}</span>
+              <span className="block">{demo ? "Sample data, no AI calls." : "Only the logo goes to your AI provider."}</span>
             </p>
           </div>
         </div>
@@ -298,12 +303,17 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
           </div>
         </header>
 
+        <DemoBanner />
+
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
           {children}
         </main>
 
         <footer className="mx-auto w-full max-w-6xl px-4 pb-8 text-xs text-fg-subtle sm:px-6 lg:px-8">
-          <p className="border-t border-line pt-5">LogoBench runs locally. Scores are feedback from a model, not a verdict on your work.</p>
+          <p className="border-t border-line pt-5">
+            {demo ? "This is a read-only demo with invented sample brands." : "LogoBench runs locally."} Scores are feedback from a model, not a
+            verdict on your work.
+          </p>
         </footer>
       </div>
       </div>

@@ -4,6 +4,7 @@ import ErrorBanner from "../components/ErrorBanner";
 import { BusyPanel } from "../components/loading";
 import { Button, Callout, Card, CardHeader, IconSparkles, Input, PageHeader, Skeleton } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
+import { DemoNote, useDemo, useDemoLock } from "../components/demo";
 
 const ROLES = [
   { key: "heading", label: "Heading" },
@@ -48,6 +49,8 @@ export default function TypeTab({ projectId }: { projectId: string }) {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
+  const { demo } = useDemo();
+  const lock = useDemoLock();
 
   function adopt(t: TypeSystem) {
     setSys(t);
@@ -135,9 +138,12 @@ export default function TypeTab({ projectId }: { projectId: string }) {
           </>
         }
         actions={
-          <Button onClick={suggest} disabled={busy !== null} loading={busy === "suggest"} loadingText="Asking the model…" icon={<IconSparkles className="size-4" />}>
-            Suggest with AI
-          </Button>
+          <>
+            <DemoNote />
+            <Button onClick={suggest} disabled={busy !== null} loading={busy === "suggest"} loadingText="Asking the model…" icon={<IconSparkles className="size-4" />} {...lock}>
+              Suggest with AI
+            </Button>
+          </>
         }
       />
       <BusyPanel active={busy === "suggest"} message="Asking the model to pair fonts for your logo…" />
@@ -183,15 +189,17 @@ export default function TypeTab({ projectId }: { projectId: string }) {
               value={draft[key]}
               maxLength={60}
               required={key !== "accent"}
+              readOnly={demo}
               spellCheck={false}
               onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
             />
           ))}
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <Button type="submit" variant="primary" disabled={busy !== null} loading={busy === "save"} loadingText="Saving…">
+          <Button type="submit" variant="primary" disabled={busy !== null} loading={busy === "save"} loadingText="Saving…" {...lock}>
             Save fonts
           </Button>
+          <DemoNote />
           <span className="text-sm text-fg-muted" role={toastsOn ? undefined : "status"}>
             {notice}
           </span>

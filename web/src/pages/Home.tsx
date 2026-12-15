@@ -1,10 +1,11 @@
 import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import { api, logoUrl, type ApiError, type Project } from "../api";
 import ErrorBanner from "../components/ErrorBanner";
-import { Badge, Button, Card, cardClasses, cn, EmptyState, IconImage, IconLogos, IconUpload, Input, PageHeader, Skeleton } from "../components/ui";
+import { Badge, Button, Card, cardClasses, cn, EmptyState, IconImage, IconLock, IconLogos, IconUpload, Input, PageHeader, Skeleton } from "../components/ui";
 import { useApiError } from "../components/toast";
 import { href, navigate } from "../router";
 import { ACCEPT, checkFile } from "../files";
+import { DemoNote, DEMO_NOTE_ID, useDemo, useDemoLock } from "../components/demo";
 
 export default function Home() {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -14,6 +15,8 @@ export default function Home() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const report = useApiError();
+  const { demo } = useDemo();
+  const lock = useDemoLock();
 
   useEffect(() => {
     let live = true;
@@ -40,6 +43,7 @@ export default function Home() {
   function onDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setDragging(false);
+    if (demo) return;
     pick(e.dataTransfer.files?.[0]);
   }
 
@@ -84,7 +88,9 @@ export default function Home() {
             className={cn(
               "relative rounded-xl border-2 border-dashed transition-colors duration-150",
               "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ring",
-              dragging
+              demo
+                ? "border-line-strong bg-subtle opacity-70"
+                : dragging
                 ? "border-accent bg-accent-soft"
                 : file
                   ? "border-accent-line bg-accent-soft/50"
@@ -92,15 +98,24 @@ export default function Home() {
             )}
             onDragOver={(e) => {
               e.preventDefault();
-              setDragging(true);
+              if (!demo) setDragging(true);
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
           >
-            <input id="logo-file" className="sr-only" type="file" accept={ACCEPT} onChange={(e) => pick(e.target.files?.[0])} />
+            <input
+              id="logo-file"
+              className="sr-only"
+              type="file"
+              accept={ACCEPT}
+              disabled={demo}
+              aria-describedby={demo ? DEMO_NOTE_ID : undefined}
+              onChange={(e) => pick(e.target.files?.[0])}
+            />
             <label
               htmlFor="logo-file"
-              className="flex cursor-pointer flex-col items-center gap-3 px-6 py-10 text-center sm:py-14"
+              title={lock.title}
+              className={cn("flex flex-col items-center gap-3 px-6 py-10 text-center sm:py-14", demo ? "cursor-not-allowed" : "cursor-pointer")}
             >
               <span
                 className={cn(
@@ -108,15 +123,26 @@ export default function Home() {
                   dragging ? "scale-110 bg-accent text-accent-ink" : "bg-surface text-accent-text ring-1 ring-line",
                 )}
               >
-                {file ? <IconImage className="size-6" /> : <IconUpload className="size-6" />}
+                {demo ? <IconLock className="size-6" /> : file ? <IconImage className="size-6" /> : <IconUpload className="size-6" />}
               </span>
-              <span className="max-w-full break-all text-base font-semibold text-fg">
-                {dragging ? "Drop to choose this file" : file ? file.name : "Drop a logo here"}
-              </span>
-              <span className="text-sm text-fg-muted">
-                {file ? "Choose a different file" : <span className="font-medium text-accent-text">or choose a logo file</span>} · SVG,
-                PNG, JPG or WebP, up to 10 MB
-              </span>
+              {demo ? (
+                <>
+                  <span className="text-base font-semibold text-fg">Uploads are off in this demo</span>
+                  <span className="max-w-md text-sm text-fg-muted">
+                    Browse the sample logos below. Run LogoBench on your own machine to review your own logos.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="max-w-full break-all text-base font-semibold text-fg">
+                    {dragging ? "Drop to choose this file" : file ? file.name : "Drop a logo here"}
+                  </span>
+                  <span className="text-sm text-fg-muted">
+                    {file ? "Choose a different file" : <span className="font-medium text-accent-text">or choose a logo file</span>} · SVG,
+                    PNG, JPG or WebP, up to 10 MB
+                  </span>
+                </>
+              )}
             </label>
           </div>
         </div>
@@ -130,8 +156,10 @@ export default function Home() {
             value={name}
             maxLength={120}
             placeholder="Defaults to the file name"
+            disabled={demo}
             onChange={(e) => setName(e.target.value)}
           />
+          <DemoNote className="sm:mb-2.5" />
           <Button
             type="submit"
             variant="primary"
@@ -139,6 +167,7 @@ export default function Home() {
             loading={uploading}
             loadingText="Uploading…"
             icon={<IconUpload className="size-4" />}
+            {...lock}
           >
             Upload logo
           </Button>

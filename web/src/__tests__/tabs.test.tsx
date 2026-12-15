@@ -458,6 +458,7 @@ describe("AdvancedTab brief", () => {
     const free = "We sell anvils.\nForm: Foo\nTone: dry humour";
     const combined = `${free}\nForm: Intake\n- Company name?: Acme\n[truncated]`;
     const fetchMock = mockFetch({
+      "GET /api/projects/p1/advanced": () => ({ status: 404, body: { error: "No advanced review yet." } }),
       "GET /api/projects/p1/brief": () => ({ status: 200, body: { text: combined, free } }),
       "GET /api/projects/p1/forms": () => ({ status: 200, body: [] }),
       "GET /api/forms": () => ({ status: 200, body: [] }),
