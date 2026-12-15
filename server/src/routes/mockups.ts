@@ -3,7 +3,7 @@ import type { AppContext } from "../context.js";
 import { HttpError } from "../errors.js";
 import { getRenderPalette } from "../colors/service.js";
 import { getType } from "../type/pairings.js";
-import { heavyOf } from "../ratelimit.js";
+import { heavyOf, heavyWork } from "../ratelimit.js";
 import { MOCKUP_KINDS, MOCKUP_SPECS, isMockupKind, renderMockup } from "../mockups/render.js";
 
 /** Mounted at /api. */
@@ -16,7 +16,7 @@ export function mockupsRouter(ctx: AppContext): Router {
     res.json(MOCKUP_KINDS.map((kind) => ({ kind, ...MOCKUP_SPECS[kind] })));
   });
 
-  r.get("/projects/:id/mockups/:file", heavyOf(ctx), handle(async (req, res) => {
+  r.get("/projects/:id/mockups/:file", heavyOf(ctx), heavyWork(async (req, res) => {
     const id = req.params.id as string;
     const file = req.params.file as string;
     const m = /^([a-z]+)\.png$/.exec(file);

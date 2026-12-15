@@ -106,7 +106,9 @@ export function clientKey(ip: string | undefined): string {
 export type ConcurrencyOptions = {
   /** Jobs running at once, in total. */
   global: number;
-  /** Jobs per client, running plus waiting (a browser loads up to ~6 images in parallel; the Mockups tab asks for 5). */
+  /** Jobs running at once per client (the rest of that client's jobs wait their turn). */
+  perClientRunning: number;
+  /** Jobs per client, running plus waiting (the Mockups tab asks for 5 PNGs at once). */
   perClient: number;
   /** Jobs waiting for a slot, in total. */
   queue: number;
@@ -115,15 +117,20 @@ export type ConcurrencyOptions = {
 };
 type Slot = { release: () => void };
 export type GateResult = Slot | { refused: "client" | "busy" | "aborted" };
+type Waiter = { key: string; start: () => void };
 
 /**
- * Runs at most `global` jobs at once; others wait in a bounded FIFO queue (refused when the client already has
- * `perClient` jobs, the queue is full, the wait exceeds `waitMs`, or the request is aborted while waiting).
+ * Runs at most `global` jobs at once and at most `perClientRunning` per client; other jobs wait in a bounded FIFO
+ * queue (the first waiter whose client may run starts when a slot frees). Refused when the client already has
+ * `perClient` jobs, the queue is full, the wait exceeds `waitMs`, or the request is aborted while still waiting.
+ * A slot is held until its holder calls release(): the caller releases when the WORK settles, not when the client
+ * goes away, because the render keeps running (and keeps a worker thread busy) after a disconnect.
  */
 export class ConcurrencyGate {
   private running = 0;
-  private readonly perKey = new Map<string, number>();
-  private readonly waiters: { key: string; start: () => void }[] = [];
+  private readonly runningByKey = new Map<string, number>();
+  private readonly jobsByKey = new Map<string, number>();
+  private readonly waiters: Waiter[] = [];
   constructor(private readonly opts: ConcurrencyOptions) {}
 
   get active(): number {
@@ -133,47 +140,64 @@ export class ConcurrencyGate {
     return this.waiters.length;
   }
 
-  private count(key: string, delta: number): void {
-    const n = (this.perKey.get(key) ?? 0) + delta;
-    if (n > 0) this.perKey.set(key, n);
-    else this.perKey.delete(key);
+  private bump(map: Map<string, number>, key: string, delta: number): void {
+    const n = (map.get(key) ?? 0) + delta;
+    if (n > 0) map.set(key, n);
+    else map.delete(key);
+  }
+
+  private canRun(key: string): boolean {
+    return this.running < this.opts.global && (this.runningByKey.get(key) ?? 0) < this.opts.perClientRunning;
   }
 
   private slot(key: string): Slot {
     this.running++;
+    this.bump(this.runningByKey, key, 1);
     let done = false;
     return {
       release: () => {
         if (done) return;
         done = true;
         this.running--;
-        this.count(key, -1);
-        const next = this.waiters.shift();
-        if (next) next.start();
+        this.bump(this.runningByKey, key, -1);
+        this.bump(this.jobsByKey, key, -1);
+        this.pump();
       },
     };
   }
 
+  /** Starts waiters, oldest first, while slots are free (skipping clients already at their running limit). */
+  private pump(): void {
+    for (let i = 0; i < this.waiters.length && this.running < this.opts.global; ) {
+      const w = this.waiters[i]!;
+      if (this.canRun(w.key)) {
+        this.waiters.splice(i, 1);
+        w.start();
+      } else i++;
+    }
+  }
+
   acquire(key: string, signal?: AbortSignal): Promise<GateResult> {
-    if ((this.perKey.get(key) ?? 0) >= this.opts.perClient) return Promise.resolve({ refused: "client" });
-    if (this.running < this.opts.global && this.waiters.length === 0) {
-      this.count(key, 1);
+    if ((this.jobsByKey.get(key) ?? 0) >= this.opts.perClient) return Promise.resolve({ refused: "client" });
+    if (this.canRun(key) && !this.waiters.some((w) => this.canRun(w.key))) {
+      this.bump(this.jobsByKey, key, 1);
       return Promise.resolve(this.slot(key));
     }
     if (this.waiters.length >= this.opts.queue) return Promise.resolve({ refused: "busy" });
-    this.count(key, 1);
+    this.bump(this.jobsByKey, key, 1);
     return new Promise<GateResult>((resolve) => {
       const leave = (why: "busy" | "aborted") => {
         const i = this.waiters.indexOf(waiter);
-        if (i >= 0) this.waiters.splice(i, 1);
+        if (i < 0) return; // already started
+        this.waiters.splice(i, 1);
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
-        this.count(key, -1);
+        this.bump(this.jobsByKey, key, -1);
         resolve({ refused: why });
       };
       const onAbort = () => leave("aborted");
       const timer = setTimeout(() => leave("busy"), this.opts.waitMs);
-      const waiter = {
+      const waiter: Waiter = {
         key,
         start: () => {
           clearTimeout(timer);
@@ -199,7 +223,7 @@ export type RateLimitOptions = {
 export const DEMO_RATE_LIMITS: RateLimitOptions = {
   general: { limit: 120, windowMs: 60_000 },
   heavy: { limit: 30, windowMs: 60_000 },
-  concurrency: { global: 2, perClient: 6, queue: 24, waitMs: 20_000 },
+  concurrency: { global: 2, perClientRunning: 1, perClient: 6, queue: 24, waitMs: 20_000 },
 };
 
 /** Never limited: the platform's health probe and the web app's mode check (which must not fail into a wrong UI). */
@@ -224,12 +248,36 @@ export function heavyPassThrough(): RequestHandler {
 /** The heavy-route middleware of a context (a pass-through when none is configured). */
 export const heavyOf = (ctx: { heavy?: RequestHandler }): RequestHandler => ctx.heavy ?? heavyPassThrough();
 
+/** Name of the handler wrapper every heavy route must end with (checked by the route-matrix test). */
+export const HEAVY_WORK_NAME = "heavyWork";
+
+/** Releases the heavy slot held by this response, if any (idempotent). */
+function releaseHeavy(res: Response): void {
+  const release = res.locals.heavyRelease as (() => void) | undefined;
+  res.locals.heavyRelease = undefined;
+  release?.();
+}
+
+/**
+ * Wraps the async handler of a heavy route: errors go to the error handler, and the concurrency slot is released when
+ * the work SETTLES (success or failure), even if the client disconnected long before.
+ */
+export function heavyWork(fn: (req: Request, res: Response) => Promise<void>): RequestHandler {
+  const heavyWork: RequestHandler = (req, res, next) => {
+    res.locals.heavyStarted = true;
+    fn(req, res)
+      .catch(next)
+      .finally(() => releaseHeavy(res));
+  };
+  return heavyWork;
+}
+
 /**
  * `general`: app-level middleware for /api (exempt: health, config). `heavy`: route-level middleware placed on every
  * CPU-heavy route where it is defined (so path spelling cannot bypass it). A request refused by any check spends
  * nothing: the budgets it had already passed are refunded. Behind a reverse proxy set TRUST_PROXY so req.ip is the client.
  */
-export function createRateLimits(opts: RateLimitOptions): { general: RequestHandler; heavy: RequestHandler } {
+export function createRateLimits(opts: RateLimitOptions): { general: RequestHandler; heavy: RequestHandler; gate: ConcurrencyGate } {
   const general = new FixedWindowLimiter({ ...opts.general, now: opts.now });
   const heavyBudget = new FixedWindowLimiter({ ...opts.heavy, now: opts.now });
   const gate = new ConcurrencyGate(opts.concurrency);
@@ -258,11 +306,14 @@ export function createRateLimits(opts: RateLimitOptions): { general: RequestHand
       refuse(res, 429, "TOO_MANY_REQUESTS", r.retryAfterSec, `Too many render requests. Try again in ${r.retryAfterSec} s.`);
       return;
     }
-    // Released when the response finishes or the connection closes (also a client that gave up while waiting).
+    // A client that disconnects while still WAITING leaves the queue. Once running, the slot is held until the work
+    // settles (heavyWork). Fallbacks: a finished response (the work is done, e.g. an upload error answered before the
+    // handler ran), or a closed connection before the handler ever started (nothing is rendering).
     const ac = new AbortController();
     const onClose = () => ac.abort();
     res.once("close", onClose);
     gate.acquire(key, ac.signal).then((slot) => {
+      res.off("close", onClose);
       if ("refused" in slot) {
         heavyBudget.refund(key);
         refundGeneral();
@@ -271,13 +322,15 @@ export function createRateLimits(opts: RateLimitOptions): { general: RequestHand
         else refuse(res, 503, "SERVER_BUSY", 2, "The demo is busy rendering for other visitors. Try again in a few seconds.");
         return;
       }
-      res.off("close", onClose);
-      if (res.destroyed || res.writableEnded) return slot.release();
-      res.once("finish", slot.release);
-      res.once("close", slot.release);
+      res.locals.heavyRelease = slot.release;
+      res.once("finish", () => releaseHeavy(res));
+      res.once("close", () => {
+        if (!res.locals.heavyStarted) releaseHeavy(res);
+      });
+      if (res.destroyed || res.writableEnded) return releaseHeavy(res);
       next();
     }, next);
   };
 
-  return { general: generalMw, heavy: heavyRoute };
+  return { general: generalMw, heavy: heavyRoute, gate };
 }

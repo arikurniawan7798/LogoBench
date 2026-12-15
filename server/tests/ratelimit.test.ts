@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import express from "express";
 import { request } from "./helpers/request.js";
-import { clientKey, ConcurrencyGate, createRateLimits, FixedWindowLimiter, normalizePath } from "../src/ratelimit.js";
+import { clientKey, ConcurrencyGate, createRateLimits, FixedWindowLimiter, heavyWork, normalizePath } from "../src/ratelimit.js";
 
 describe("FixedWindowLimiter", () => {
   let t: number;
@@ -101,7 +101,7 @@ describe("normalizePath", () => {
 });
 
 describe("ConcurrencyGate", () => {
-  const opts = { global: 2, perClient: 3, queue: 3, waitMs: 1_000 };
+  const opts = { global: 2, perClientRunning: 3, perClient: 3, queue: 3, waitMs: 1_000 };
   it("runs `global` jobs at once and queues the rest in order; release is idempotent", async () => {
     const g = new ConcurrencyGate(opts);
     const a = await g.acquire("a");
@@ -160,7 +160,7 @@ describe("rate limit middleware", () => {
     const limits = createRateLimits({
       general: { limit: 4, windowMs: 60_000 },
       heavy: { limit: 2, windowMs: 60_000 },
-      concurrency: { global: 1, perClient: 2, queue: 5, waitMs: 2_000 },
+      concurrency: { global: 1, perClientRunning: 1, perClient: 2, queue: 5, waitMs: 2_000 },
       now: () => t,
     });
     app = express();
@@ -223,10 +223,14 @@ describe("rate limit middleware", () => {
     expect(await second).toBe(200);
   });
 
-  it("a client that gives up on a hung render frees its slot", async () => {
-    await expect(request(app).get("/api/projects/a/export.zip").timeout(200)).rejects.toThrow();
-    // The handler never answered; the closed connection released the slot.
-    await new Promise((r) => setTimeout(r, 50));
+  it("a client that gives up while still queued leaves the queue (nothing was rendering)", async () => {
+    const first = request(app).get("/api/projects/a/export.zip").then((r) => r.status);
+    while (!release) await new Promise((r) => setTimeout(r, 5));
+    await expect(request(app).get("/api/projects/b/report.pdf").timeout(100)).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 50)); // let the server see the closed connection
+    release();
+    expect(await first).toBe(200);
+    // The abandoned waiter never rendered and its budget was refunded: one more render fits (limit 2).
     expect((await request(app).get("/api/projects/a/report.pdf")).status).toBe(200);
   });
 });
@@ -236,7 +240,7 @@ describe("global concurrency", () => {
     const limits = createRateLimits({
       general: { limit: 100, windowMs: 60_000 },
       heavy: { limit: 100, windowMs: 60_000 },
-      concurrency: { global: 1, perClient: 2, queue: 5, waitMs: 50 },
+      concurrency: { global: 1, perClientRunning: 1, perClient: 2, queue: 5, waitMs: 50 },
     });
     let release: (() => void) | null = null;
     const app = express();
@@ -262,5 +266,82 @@ describe("global concurrency", () => {
     (release as unknown as () => void)();
     expect(await first).toBe(200);
     expect((await request(app).get("/api/fast").set("X-Forwarded-For", "198.51.100.2")).status).toBe(200);
+  });
+});
+
+/** A controllable slow render behind the real heavy middleware and heavyWork wrapper. */
+function slowApp(concurrency: { global: number; perClientRunning: number; perClient: number; queue: number; waitMs: number }) {
+  const limits = createRateLimits({ general: { limit: 1000, windowMs: 60_000 }, heavy: { limit: 1000, windowMs: 60_000 }, concurrency });
+  const app = express();
+  app.set("trust proxy", true); // fake clients via X-Forwarded-For
+  const pending: { id: string; finish: () => void }[] = [];
+  const started: string[] = [];
+  app.get(
+    "/api/render/:id",
+    limits.heavy,
+    heavyWork(async (req, res) => {
+      const id = req.params.id as string;
+      started.push(id);
+      await new Promise<void>((resolve) => pending.push({ id, finish: resolve }));
+      res.send(id);
+    }),
+  );
+  const finish = (id: string) => {
+    const i = pending.findIndex((p) => p.id === id);
+    if (i < 0) throw new Error(`render ${id} is not running`);
+    pending.splice(i, 1)[0]!.finish();
+  };
+  return { app, gate: limits.gate, started, finish };
+}
+const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+
+describe("heavy slots follow the work, not the connection", () => {
+  it("an aborted client keeps its slot until the render settles; a queued request is not started early", async () => {
+    const { app, gate, started, finish } = slowApp({ global: 1, perClientRunning: 1, perClient: 6, queue: 10, waitMs: 5_000 });
+    await expect(request(app).get("/api/render/a").set("X-Forwarded-For", "198.51.100.1").timeout(100)).rejects.toThrow();
+    expect(started).toEqual(["a"]); // still rendering after the client left
+    expect(gate.active).toBe(1);
+    const b = request(app).get("/api/render/b").set("X-Forwarded-For", "198.51.100.2").then((r) => r.status);
+    await tick(100);
+    expect(started).toEqual(["a"]); // b waits: the abandoned render still holds the only slot
+    expect(gate.waiting).toBe(1);
+    finish("a");
+    await tick();
+    expect(started).toEqual(["a", "b"]);
+    finish("b");
+    expect(await b).toBe(200);
+    expect(gate.active).toBe(0);
+  });
+
+  it("a failing render releases its slot too", async () => {
+    const limits = createRateLimits({ general: { limit: 100, windowMs: 60_000 }, heavy: { limit: 100, windowMs: 60_000 }, concurrency: { global: 1, perClientRunning: 1, perClient: 2, queue: 5, waitMs: 1_000 } });
+    const app = express();
+    app.get("/api/boom", limits.heavy, heavyWork(async () => {
+      throw Object.assign(new Error("render failed"), { status: 400 });
+    }));
+    app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => void res.status(422).json({ error: err.message }));
+    expect((await request(app).get("/api/boom")).status).toBe(422);
+    expect(limits.gate.active).toBe(0);
+  });
+
+  it("runs one render per client at a time, while another client is served right away", async () => {
+    const { app, gate, started, finish } = slowApp({ global: 2, perClientRunning: 1, perClient: 6, queue: 24, waitMs: 5_000 });
+    const A = "198.51.100.10";
+    const a = [1, 2, 3].map((n) => request(app).get(`/api/render/a${n}`).set("X-Forwarded-For", A).then((r) => r.status));
+    await tick(100);
+    expect(started).toEqual(["a1"]); // a2, a3 wait although a global slot is free
+    const b = request(app).get("/api/render/b1").set("X-Forwarded-For", "198.51.100.20").then((r) => r.status);
+    await tick(100);
+    expect(started).toEqual(["a1", "b1"]); // the second client is not stuck behind the first
+    finish("b1");
+    expect(await b).toBe(200);
+    finish("a1");
+    await tick();
+    expect(started).toEqual(["a1", "b1", "a2"]);
+    finish("a2");
+    await tick();
+    finish("a3");
+    expect(await Promise.all(a)).toEqual([200, 200, 200]);
+    expect(gate.active).toBe(0);
   });
 });

@@ -11,7 +11,7 @@ import { createApp } from "../src/app.js";
 import { seedDemo } from "../src/demo/seed.js";
 import { DEMO_ALLOWED_WRITES, DEMO_MESSAGE, DemoModeError } from "../src/demo/guard.js";
 import { FakeProvider } from "../src/ai/fake.js";
-import { HEAVY_MIDDLEWARE_NAME } from "../src/ratelimit.js";
+import { HEAVY_MIDDLEWARE_NAME, HEAVY_WORK_NAME } from "../src/ratelimit.js";
 
 /* ---------------- route enumeration (walks Express 4's router stack) ---------------- */
 
@@ -185,6 +185,9 @@ describe("demo route matrix", () => {
     const heavy = (r: NonNullable<Layer["route"]>) => r.stack.some((l) => l.name === HEAVY_MIDDLEWARE_NAME);
     expect(listRoutes(app, heavy)).toEqual(HEAVY_ROUTES);
     expect(listRoutes(createApp({ dataDir: dir, hostCheck: false }), heavy)).toEqual(HEAVY_ROUTES);
+    // ...and ends with the heavyWork wrapper, which releases the render slot when the work settles.
+    const work = (r: NonNullable<Layer["route"]>) => r.stack.at(-1)?.name === HEAVY_WORK_NAME;
+    expect(listRoutes(app, work)).toEqual(HEAVY_ROUTES);
   });
 
   it("every non-allow-listed write answers 403 DEMO_MODE and nothing on disk changes, no network, no AI", async () => {
