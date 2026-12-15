@@ -130,15 +130,26 @@ describe("Settings: providers", () => {
   });
 
   it("Cloudflare candidates are examples that fill the model field; no paid-only or caption-only model is suggested", async () => {
-    expect(CLOUDFLARE_CANDIDATES).not.toContain(expect.stringMatching(/kimi|llava|moondream/i));
+    const ids = CLOUDFLARE_CANDIDATES.map((c) => c.id);
+    expect(ids).toEqual([
+      "@cf/mistralai/mistral-small-3.1-24b-instruct",
+      "@cf/meta/llama-4-scout-17b-16e-instruct",
+      "@cf/qwen/qwen3.8-27b",
+      "@cf/meta/llama-3.2-11b-vision-instruct",
+    ]);
+    expect(ids.join(" ")).not.toMatch(/kimi|llava|moondream|clef/i);
     mockFetch({ "GET /api/settings": () => ({ status: 200, body: settings }) });
     const user = userEvent.setup();
     render(<Settings />);
     const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
     const field = within(cf).getByLabelText("Model id");
     expect(field).toHaveValue("");
-    await user.click(within(cf).getByRole("button", { name: `Use ${CLOUDFLARE_CANDIDATES[0]}` }));
-    expect(field).toHaveValue(CLOUDFLARE_CANDIDATES[0]);
+    expect(within(cf).getByText(/llama-3.2-11b-vision-instruct/, { selector: "button" }).nextElementSibling).toHaveTextContent("Not yet tested.");
+    expect(within(cf).getAllByText(/verified with a small test image on the maintainer.s free account on 2026-12-15/i)).toHaveLength(3);
+    expect(within(cf).getByText(/not a promise for real reviews/i)).toBeInTheDocument();
+    expect(within(cf).queryByText(/clef/i)).toBeNull();
+    await user.click(within(cf).getByRole("button", { name: `Use ${CLOUDFLARE_CANDIDATES[0].id}` }));
+    expect(field).toHaveValue(CLOUDFLARE_CANDIDATES[0].id);
     // transport lives in a collapsed "Advanced" section
     expect(within(cf).getByText(/advanced: transport/i).closest("details")).not.toHaveAttribute("open");
     expect(within(cf).getByLabelText("Endpoint")).toHaveValue("openai");

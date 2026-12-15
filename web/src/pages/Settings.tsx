@@ -36,14 +36,15 @@ export const OPENAI_PRESETS = [
 
 /**
  * Cloudflare model ids to try. Examples only: the app cannot know which models are free on the user's plan (it checks
- * Cloudflare's catalog at request time and refuses models flagged as needing Workers Paid).
+ * Cloudflare's catalog at request time and refuses models flagged as needing Workers Paid). The neuron figures come from
+ * one small test image (384 px PNG, short reply) on the maintainer's free account: examples, not a promise for reviews.
  */
+const VERIFIED = "Verified with a small test image on the maintainer's free account on 2026-12-15, both endpoints:";
 export const CLOUDFLARE_CANDIDATES = [
-  "@cf/mistralai/mistral-small-3.1-24b-instruct",
-  "@cf/qwen/qwen3.8-27b",
-  "@cf/meta/llama-4-scout-17b-16e-instruct",
-  "@cf/meta/llama-3.2-11b-vision-instruct",
-  "@cf/cloudflare/clef-flash",
+  { id: "@cf/mistralai/mistral-small-3.1-24b-instruct", note: `${VERIFIED} about 10 neurons per small test call.` },
+  { id: "@cf/meta/llama-4-scout-17b-16e-instruct", note: `${VERIFIED} about 22 neurons per small test call.` },
+  { id: "@cf/qwen/qwen3.8-27b", note: `${VERIFIED} about 70 to 100 neurons per small test call (7 to 10 times Mistral).` },
+  { id: "@cf/meta/llama-3.2-11b-vision-instruct", note: "Not yet tested." },
 ] as const;
 
 const isOpenRouter = (url: string) => {
@@ -438,26 +439,28 @@ function CloudflareCard({ form, saved, set, highlighted }: CardProps) {
         />
         <datalist id="cloudflare-candidates">
           {CLOUDFLARE_CANDIDATES.map((m) => (
-            <option key={m} value={m} />
+            <option key={m.id} value={m.id} />
           ))}
         </datalist>
         <div className="rounded-lg border border-line p-3.5 text-[0.8125rem] leading-6 text-fg-muted">
           <p className="font-medium text-fg">Candidates to test</p>
           <p>Examples, verify they are free for your account and plan before use: LogoBench cannot know which models are free on your plan.</p>
-          <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Candidate model ids">
+          <ul className="mt-2 flex flex-col gap-2" aria-label="Candidate model ids">
             {CLOUDFLARE_CANDIDATES.map((m) => (
-              <li key={m} className="min-w-0 max-w-full">
+              <li key={m.id} className="flex min-w-0 max-w-full flex-col items-start gap-0.5">
                 <button
                   type="button"
-                  onClick={() => set("cloudflareModel", m)}
+                  onClick={() => set("cloudflareModel", m.id)}
                   className="max-w-full break-all rounded-md border border-line bg-subtle px-2 py-0.5 text-left font-mono text-[0.6875rem] leading-5 text-fg hover:border-accent-line hover:bg-accent-soft pointer-coarse:py-1.5"
-                  aria-label={`Use ${m}`}
+                  aria-label={`Use ${m.id}`}
                 >
-                  {m}
+                  {m.id}
                 </button>
+                <span className="text-xs leading-5">{m.note}</span>
               </li>
             ))}
           </ul>
+          <p className="mt-2">Neuron figures are for one tiny test image, not a promise for real reviews.</p>
           <p className="mt-2">
             Before the first request LogoBench looks the model up in your Cloudflare catalogue and refuses models marked as needing
             Workers Paid. Image-to-text models such as LLaVA or Moondream only caption images and are not suitable for design review.
