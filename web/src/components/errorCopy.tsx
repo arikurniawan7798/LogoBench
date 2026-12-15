@@ -29,6 +29,8 @@ export function titleFor(code: string): string {
       return "Read-only demo";
     case "TOO_MANY_REQUESTS":
       return "Too many requests";
+    case "SERVER_BUSY":
+      return "Server busy";
     default:
       return "Something went wrong";
   }
@@ -36,10 +38,10 @@ export function titleFor(code: string): string {
 
 /** The retry hint for a RATE_LIMIT error, or null for any other code. */
 export function retryNote(error: ApiError): string | null {
-  if (error.code !== "RATE_LIMIT" && error.code !== "TOO_MANY_REQUESTS") return null;
+  if (error.code !== "RATE_LIMIT" && error.code !== "TOO_MANY_REQUESTS" && error.code !== "SERVER_BUSY") return null;
   const retry = error.retryAfterSec ? Math.ceil(error.retryAfterSec) : null;
   if (retry === null) return "Wait a moment before trying again.";
-  if (error.code === "TOO_MANY_REQUESTS") return `You can try again in about ${retry} ${retry === 1 ? "second" : "seconds"}.`;
+  if (error.code !== "RATE_LIMIT") return `You can try again in about ${retry} ${retry === 1 ? "second" : "seconds"}.`;
   return `The provider asked us to wait. You can try again in about ${retry} ${retry === 1 ? "second" : "seconds"}.`;
 }
 

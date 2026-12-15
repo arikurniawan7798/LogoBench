@@ -170,7 +170,8 @@ export type ApiErrorCode =
   | "SERVER"
   | "OFFLINE"
   | "DEMO_MODE"
-  | "TOO_MANY_REQUESTS";
+  | "TOO_MANY_REQUESTS"
+  | "SERVER_BUSY";
 
 export type ApiError = { code: ApiErrorCode | string; message: string; retryAfterSec?: number; status?: number };
 

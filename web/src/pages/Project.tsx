@@ -33,7 +33,7 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
   const [renaming, setRenaming] = useState(false);
   const report = useApiError();
   const toast = useToast();
-  const { demo } = useDemo();
+  const { demo, locked } = useDemo();
   const lock = useDemoLock();
   const uploadingRef = useRef(false); // double-submit guard (state updates are async)
   const idRef = useRef(id);
@@ -154,8 +154,8 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
             className="sr-only peer"
             type="file"
             accept={ACCEPT}
-            disabled={uploading || demo}
-            aria-describedby={demo ? DEMO_NOTE_ID : undefined}
+            disabled={uploading || locked}
+            aria-describedby={locked ? DEMO_NOTE_ID : undefined}
             onChange={onNewVersion}
           />
           <label
@@ -165,7 +165,7 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
               buttonClasses({ variant: "secondary" }),
               "cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring",
               uploading && "pointer-events-none opacity-55",
-              demo && "cursor-not-allowed opacity-55 hover:border-line-strong hover:bg-surface hover:text-fg",
+              locked && "cursor-not-allowed opacity-55 hover:border-line-strong hover:bg-surface hover:text-fg",
             )}
             aria-busy={uploading}
           >
@@ -181,7 +181,7 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
               </>
             )}
           </label>
-          {demo ? (
+          {locked ? (
             <DemoNote />
           ) : (
             <p className="text-xs text-fg-muted">SVG, PNG, JPG or WebP, up to 10 MB. Tabs refresh for the new version.</p>

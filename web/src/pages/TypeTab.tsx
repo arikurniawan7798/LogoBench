@@ -49,7 +49,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
-  const { demo } = useDemo();
+  const { locked } = useDemo();
   const lock = useDemoLock();
 
   function adopt(t: TypeSystem) {
@@ -189,7 +189,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
               value={draft[key]}
               maxLength={60}
               required={key !== "accent"}
-              readOnly={demo}
+              readOnly={locked}
               spellCheck={false}
               onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
             />

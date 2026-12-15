@@ -14,7 +14,7 @@ export default function Settings() {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
-  const { demo } = useDemo();
+  const { demo, locked } = useDemo();
   const lock = useDemoLock();
 
   useEffect(() => {
@@ -90,7 +90,7 @@ export default function Settings() {
 
       {form && saved && (
         <form onSubmit={onSubmit} className="flex flex-col gap-6">
-          <fieldset disabled={demo} className="flex min-w-0 flex-col gap-6">
+          <fieldset disabled={locked} className="flex min-w-0 flex-col gap-6">
           <Card as="fieldset" className="min-w-0">
             <legend className="sr-only">AI provider</legend>
             <CardHeader level={2} title="AI provider" description="Which service reviews your logos and suggests colors and type." />

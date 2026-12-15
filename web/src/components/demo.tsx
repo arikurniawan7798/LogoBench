@@ -8,9 +8,17 @@ import { IconClose, IconInfo, IconLock } from "./ui/icons";
  * a dismissible banner, and every control that would change data or ask the model is disabled (never hidden) with a
  * tooltip, an accessible description and a visible note nearby.
  */
-export type DemoState = { demo: boolean; repoUrl?: string };
+export type DemoState = {
+  demo: boolean;
+  repoUrl?: string;
+  /** The mode check failed (server unreachable, busy, seeding, rate-limited): controls stay locked while it retries. */
+  unknown?: boolean;
+};
+/** What pages read: the state plus `locked` (lock controls: a demo, or a mode that is not known yet). */
+export type DemoInfo = DemoState & { locked: boolean };
 
 export const DEMO_DISABLED_TEXT = "Disabled in the read-only demo";
+export const UNKNOWN_MODE_TEXT = "Unavailable until the server answers";
 /** Hidden description every locked control points at with aria-describedby. */
 export const DEMO_NOTE_ID = "demo-disabled-note";
 export const BANNER_KEY = "logobench.demoBannerDismissed";
@@ -25,11 +33,12 @@ function normalize(c: AppConfig): DemoState {
 }
 
 /**
- * Asks GET /api/config once, then renders the app. Nothing renders until the answer arrives (a same-origin request,
- * a few ms), so a demo never shows enabled controls for a moment. If the request fails, the app runs as normal.
- * `value` skips the request (tests).
+ * Asks GET /api/config, then renders the app. Nothing renders until the first answer (a same-origin request, a few ms),
+ * so a demo never shows enabled controls for a moment. A failed check (offline, 429, 503 while seeding) never falls back
+ * to the normal, writable UI: the app renders with every mutating control locked and the check is retried with
+ * backoff (1 s, 2 s, 4 s ... up to 30 s) until it answers. `value` skips the request (tests).
  */
-export function DemoProvider({ value, children }: { value?: DemoState; children: ReactNode }) {
+export function DemoProvider({ value, children, retryBaseMs = 1000 }: { value?: DemoState; children: ReactNode; retryBaseMs?: number }) {
   const [state, setState] = useState<DemoState | null>(value ?? null);
   useEffect(() => {
     if (value) {
@@ -37,45 +46,60 @@ export function DemoProvider({ value, children }: { value?: DemoState; children:
       return;
     }
     let live = true;
-    api.getConfig().then(
-      (c) => live && setState(normalize(c)),
-      () => live && setState({ demo: false }),
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = (n: number) => {
+      api.getConfig().then(
+        (c) => live && setState(normalize(c)),
+        () => {
+          if (!live) return;
+          setState((s) => (s && !s.unknown ? s : { demo: false, unknown: true }));
+          timer = setTimeout(() => attempt(n + 1), Math.min(retryBaseMs * 2 ** n, 30_000));
+        },
+      );
+    };
+    attempt(0);
     return () => {
       live = false;
+      if (timer) clearTimeout(timer);
     };
-  }, [value]);
+  }, [value, retryBaseMs]);
   if (!state) return null;
   return (
     <DemoContext.Provider value={state}>
       {children}
-      {state.demo && (
+      {(state.demo || state.unknown) && (
         <span id={DEMO_NOTE_ID} hidden>
-          {DEMO_DISABLED_TEXT}. Run LogoBench locally to use your own logos and API key.
+          {state.demo
+            ? `${DEMO_DISABLED_TEXT}. Run LogoBench locally to use your own logos and API key.`
+            : `${UNKNOWN_MODE_TEXT}. Waiting for the LogoBench server to confirm its mode.`}
         </span>
       )}
     </DemoContext.Provider>
   );
 }
 
-export const useDemo = (): DemoState => useContext(DemoContext);
+export function useDemo(): DemoInfo {
+  const s = useContext(DemoContext);
+  return { ...s, locked: s.demo || !!s.unknown };
+}
 
 export type LockProps = { disabled?: boolean; "aria-disabled"?: true; title?: string; "aria-describedby"?: string };
 
-/** Props that lock a control in the demo (spread them last); an empty object otherwise, so normal mode is unchanged. */
+/** Props that lock a control in the demo or while the mode is unknown (spread them last); `{}` otherwise. */
 export function useDemoLock(): LockProps {
-  const { demo } = useDemo();
-  return demo ? { disabled: true, "aria-disabled": true, title: DEMO_DISABLED_TEXT, "aria-describedby": DEMO_NOTE_ID } : {};
+  const { demo, locked } = useDemo();
+  if (!locked) return {};
+  return { disabled: true, "aria-disabled": true, title: demo ? DEMO_DISABLED_TEXT : UNKNOWN_MODE_TEXT, "aria-describedby": DEMO_NOTE_ID };
 }
 
-/** Small visible note next to locked controls (renders nothing outside the demo). */
+/** Small visible note next to locked controls (renders nothing when nothing is locked). */
 export function DemoNote({ children, className }: { children?: ReactNode; className?: string }) {
-  const { demo } = useDemo();
-  if (!demo) return null;
+  const { demo, locked } = useDemo();
+  if (!locked) return null;
   return (
     <p className={cn("flex items-center gap-1.5 text-xs font-medium text-fg-muted", className)}>
       <IconLock className="size-3.5 shrink-0" />
-      <span>{children ?? DEMO_DISABLED_TEXT}</span>
+      <span>{demo ? (children ?? DEMO_DISABLED_TEXT) : UNKNOWN_MODE_TEXT}</span>
     </p>
   );
 }

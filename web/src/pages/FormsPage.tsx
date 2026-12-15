@@ -71,7 +71,7 @@ export default function FormsPage() {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
-  const { demo } = useDemo();
+  const { locked } = useDemo();
   const lock = useDemoLock();
 
   useEffect(() => {
@@ -216,8 +216,8 @@ export default function FormsPage() {
                   </div>
                   <span className="mt-auto flex gap-2">
                     {/* In the demo, Edit becomes View: the editor opens read-only so the questions can still be read. */}
-                    <Button size="sm" onClick={() => startEdit(t)} disabled={saving} aria-label={`${demo ? "View" : "Edit"} ${t.title}`} icon={<IconPencil className="size-4" />}>
-                      {demo ? "View" : "Edit"}
+                    <Button size="sm" onClick={() => startEdit(t)} disabled={saving} aria-label={`${locked ? "View" : "Edit"} ${t.title}`} icon={<IconPencil className="size-4" />}>
+                      {locked ? "View" : "Edit"}
                     </Button>
                     <Button size="sm" variant="danger" onClick={() => remove(t)} disabled={saving} aria-label={`Delete ${t.title}`} icon={<IconTrash className="size-4" />} {...lock}>
                       Delete
@@ -236,8 +236,8 @@ export default function FormsPage() {
 
       {draft && (
         <Card as="form" onSubmit={onSave} noValidate aria-labelledby="editor-title" className="flex flex-col gap-5">
-          <CardHeader flush level={2} id="editor-title" title={demo ? "View template" : draft.id ? "Edit template" : "New template"} />
-          <fieldset disabled={demo} className="flex min-w-0 flex-col gap-5">
+          <CardHeader flush level={2} id="editor-title" title={locked ? "View template" : draft.id ? "Edit template" : "New template"} />
+          <fieldset disabled={locked} className="flex min-w-0 flex-col gap-5">
           <Input
             id="tpl-title"
             label="Template title"
@@ -338,7 +338,7 @@ export default function FormsPage() {
               Save template
             </Button>
             <Button onClick={() => setDraft(null)} disabled={saving}>
-              {demo ? "Close" : "Cancel"}
+              {locked ? "Close" : "Cancel"}
             </Button>
             <DemoNote className="ml-1" />
           </div>

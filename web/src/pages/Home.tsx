@@ -15,7 +15,7 @@ export default function Home() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const report = useApiError();
-  const { demo } = useDemo();
+  const { demo, locked } = useDemo();
   const lock = useDemoLock();
 
   useEffect(() => {
@@ -43,7 +43,7 @@ export default function Home() {
   function onDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setDragging(false);
-    if (demo) return;
+    if (locked) return;
     pick(e.dataTransfer.files?.[0]);
   }
 
@@ -95,7 +95,7 @@ export default function Home() {
             className={cn(
               "relative rounded-xl border-2 border-dashed transition-colors duration-150",
               "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ring",
-              demo
+              locked
                 ? "border-line-strong bg-subtle opacity-70"
                 : dragging
                 ? "border-accent bg-accent-soft"
@@ -105,7 +105,7 @@ export default function Home() {
             )}
             onDragOver={(e) => {
               e.preventDefault();
-              if (!demo) setDragging(true);
+              if (!locked) setDragging(true);
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
@@ -115,14 +115,14 @@ export default function Home() {
               className="sr-only"
               type="file"
               accept={ACCEPT}
-              disabled={demo}
-              aria-describedby={demo ? DEMO_NOTE_ID : undefined}
+              disabled={locked}
+              aria-describedby={locked ? DEMO_NOTE_ID : undefined}
               onChange={(e) => pick(e.target.files?.[0])}
             />
             <label
               htmlFor="logo-file"
               title={lock.title}
-              className={cn("flex flex-col items-center gap-3 px-6 py-10 text-center sm:py-14", demo ? "cursor-not-allowed" : "cursor-pointer")}
+              className={cn("flex flex-col items-center gap-3 px-6 py-10 text-center sm:py-14", locked ? "cursor-not-allowed" : "cursor-pointer")}
             >
               <span
                 className={cn(
@@ -163,7 +163,7 @@ export default function Home() {
             value={name}
             maxLength={120}
             placeholder="Defaults to the file name"
-            disabled={demo}
+            disabled={locked}
             onChange={(e) => setName(e.target.value)}
           />
           <DemoNote className="sm:mb-2.5" />

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { BANNER_KEY, DemoBanner, DemoProvider, type DemoState } from "../components/demo";
@@ -106,19 +106,56 @@ describe("DemoProvider and banner", () => {
     expect(within(banner).queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("no banner outside demo mode, or when /api/config fails", async () => {
-    for (const handler of [ok({ demo: false }), () => ({ status: 500, body: { error: "x" } })]) {
-      mockFetch({ "GET /api/config": handler });
-      const { unmount } = render(
-        <DemoProvider>
-          <DemoBanner />
-          <p>app</p>
-        </DemoProvider>,
-      );
-      expect(await screen.findByText("app")).toBeInTheDocument();
-      expect(screen.queryByRole("region", { name: "Demo notice" })).not.toBeInTheDocument();
-      unmount();
-    }
+  it("no banner outside demo mode", async () => {
+    mockFetch({ "GET /api/config": ok({ demo: false }) });
+    render(
+      <DemoProvider>
+        <DemoBanner />
+        <p>app</p>
+      </DemoProvider>,
+    );
+    expect(await screen.findByText("app")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Demo notice" })).not.toBeInTheDocument();
+  });
+
+  it("a failed or rate-limited mode check keeps controls locked and retries until the server answers", async () => {
+    const replies = [
+      () => ({ status: 429, body: { error: { code: "TOO_MANY_REQUESTS", message: "slow down", retryAfterSec: 1 } } }),
+      () => ({ status: 503, body: { ok: false, seeding: true } }),
+      ok({ demo: false }),
+    ];
+    let n = 0;
+    const fetchMock = mockFetch({
+      "GET /api/config": () => replies[Math.min(n++, replies.length - 1)]!(),
+      "GET /api/projects": ok([]),
+    });
+    render(
+      <DemoProvider retryBaseMs={20}>
+        <DemoBanner />
+        <Home />
+      </DemoProvider>,
+    );
+    // Unknown mode: no demo banner, but nothing writable either.
+    const upload = await screen.findByRole("button", { name: /upload logo/i });
+    expect(upload).toHaveAttribute("aria-disabled", "true");
+    expect(upload).toHaveAccessibleDescription(/unavailable until the server answers/i);
+    expect(document.getElementById("logo-file")).toBeDisabled();
+    expect(screen.queryByRole("region", { name: "Demo notice" })).not.toBeInTheDocument();
+    // After the retries the server says: normal mode.
+    await waitFor(() => expect(document.getElementById("logo-file")).toBeEnabled());
+    expect(screen.getByRole("button", { name: /upload logo/i })).not.toHaveAttribute("aria-disabled");
+    expect(fetchMock.mock.calls.filter(([u]) => u === "/api/config")).toHaveLength(3);
+  });
+
+  it("a failed check that later says demo shows the demo UI", async () => {
+    let n = 0;
+    mockFetch({ "GET /api/config": () => (n++ === 0 ? { status: 500, body: { error: "x" } } : { status: 200, body: { demo: true } }) });
+    render(
+      <DemoProvider retryBaseMs={20}>
+        <DemoBanner />
+      </DemoProvider>,
+    );
+    expect(await screen.findByRole("region", { name: "Demo notice" })).toBeInTheDocument();
   });
 
   it("dismissing hides it for this tab session (sessionStorage); a fresh session shows it again", async () => {

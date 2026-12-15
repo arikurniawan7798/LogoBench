@@ -234,7 +234,7 @@ function BriefPanel({ projectId }: { projectId: string }) {
   const report = useApiError();
   const toast = useToast();
   const toastsOn = useToastsEnabled();
-  const { demo } = useDemo();
+  const { locked } = useDemo();
   const lock = useDemoLock();
 
   useEffect(() => {
@@ -321,7 +321,7 @@ function BriefPanel({ projectId }: { projectId: string }) {
                 rows={4}
                 maxLength={MAX_BRIEF_CHARS}
                 value={free}
-                readOnly={demo}
+                readOnly={locked}
                 onChange={(e) => setFree(e.target.value)}
                 hint={
                   <>
