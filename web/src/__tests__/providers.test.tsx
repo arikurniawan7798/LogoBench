@@ -178,6 +178,12 @@ describe("QUOTA_EXHAUSTED", () => {
     expect(screen.getByRole("link", { name: /set up a backup provider in settings/i })).toHaveAttribute("href", "#/settings");
   });
 
+  it("when the server's message already suggests a backup, the link just opens Settings", () => {
+    render(<ErrorBanner error={{ ...err, message: `${err.message} To keep working, choose a backup provider in Settings.` }} onDismiss={() => {}} />);
+    expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "#/settings");
+    expect(screen.queryByRole("link", { name: /set up a backup provider/i })).toBeNull();
+  });
+
   it("no reset note without a valid resetsAt", () => {
     expect(quotaResetNote({ code: "QUOTA_EXHAUSTED", message: "m" })).toBeNull();
     expect(quotaResetNote({ code: "QUOTA_EXHAUSTED", message: "m", resetsAt: "garbage" })).toBeNull();

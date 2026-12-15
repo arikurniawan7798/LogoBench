@@ -71,14 +71,22 @@ export function ErrorDetails({ error, title, onNavigate }: { error: ApiError; ti
       <p className="break-words text-fg-muted">{error.message}</p>
       {retry && <p className="font-medium text-fg">{retry}</p>}
       {reset && <p className="font-medium text-fg">{reset}</p>}
-      {error.code === "QUOTA_EXHAUSTED" && (
-        <p>
-          <a href={href.settings()} onClick={onNavigate}>
-            Set up a backup provider in Settings
-          </a>{" "}
-          to keep working until then.
-        </p>
-      )}
+      {error.code === "QUOTA_EXHAUSTED" &&
+        (/backup provider/i.test(error.message) ? (
+          // The server's message already suggests a backup: just link to it.
+          <p>
+            <a href={href.settings()} onClick={onNavigate}>
+              Open Settings
+            </a>
+          </p>
+        ) : (
+          <p>
+            <a href={href.settings()} onClick={onNavigate}>
+              Set up a backup provider in Settings
+            </a>{" "}
+            to keep working until then.
+          </p>
+        ))}
       {needsSettings(error) && (
         <p>
           <a href={href.settings()} onClick={onNavigate}>
