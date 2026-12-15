@@ -70,8 +70,9 @@ cp .env.example .env        # Windows: copy .env.example .env
 npm start
 ```
 
-Open http://127.0.0.1:3001. A free-tier [Gemini API key](https://aistudio.google.com/apikey) works, or use a local
-[Ollama](https://ollama.com) model instead (see [Configuration](#configuration)).
+Open http://127.0.0.1:3001. A free-tier [Gemini API key](https://aistudio.google.com/apikey) works. Alternatives:
+Cloudflare Workers AI's free daily allowance, the free models of another OpenAI-compatible provider, or a local
+[Ollama](https://ollama.com) model, with an optional backup provider (see [AI providers](#ai-providers)).
 
 ### Try it without an API key
 
@@ -122,7 +123,7 @@ Measured on 2026-12-15 against the production build in demo mode (`DEMO_MODE=1`,
 The Colors tab keeps one known axe `color-contrast` finding on purpose: its "In use" preview shows *your* palette as it
 is (here a dark indigo link on a dark neutral) and states the contrast ratio and AA verdict next to it. Everything else
 passes axe-core with no violations on every page, in light and dark, at desktop and 390 px widths, in demo and local
-mode. The main bundle is 214 kB (68 kB gzipped; served brotli-compressed, about 60 kB) (pages and project tabs are code-split); hashed assets are served with a one-year
+mode. The main bundle is 217 kB (69 kB gzipped; served brotli-compressed, about 60 kB) (pages and project tabs are code-split); hashed assets are served with a one-year
 immutable cache.
 
 ## Tech stack
@@ -131,7 +132,7 @@ immutable cache.
 |---|---|
 | Web | React 18, TypeScript, Vite 5, Tailwind CSS v4 (`@tailwindcss/vite`), bundled Inter font (no CDN requests) |
 | API | Node.js, Express 4, TypeScript run with `tsx`, multer (uploads), zod 4 (validation of requests, stored files and model output) |
-| AI | `Provider` interface with Gemini (REST via `fetch`) and Ollama adapters |
+| AI | `Provider` interface with Gemini, Ollama, a generic OpenAI-compatible adapter and Cloudflare Workers AI (all plain `fetch`), plus a primary/backup fallback chain |
 | Images and files | sharp (rasterizing, color extraction, mockups, PNG/JPG/ICO), pdfkit (PDF report), fflate (zips), fast-xml-parser (SVG sanitizing) |
 | Storage | Plain JSON and image files under `DATA_DIR` |
 | Tests | Vitest, supertest, Testing Library, jsdom; GitHub Actions on Ubuntu |
@@ -146,6 +147,7 @@ flowchart TB
     Routes --> Services["Services"]
     Services --> Cache["Review cache<br/>image hash + prompt version<br/>+ provider + model + brief hash"]
     Services --> Provider["Provider interface"]
+    Provider --> Chain["Fallback chain<br/>primary, then optional backup on<br/>rate limit / network / daily quota"]
     Provider -.->|"tests and demo seed"| Fake["FakeProvider"]
     Services --> Sharp["sharp<br/>rasterize, colors, mockups, PNG/JPG/ICO"]
     Services --> Pdf["pdfkit: PDF report"]
@@ -153,19 +155,27 @@ flowchart TB
     Services --> Store["File Store in DATA_DIR<br/>atomic writes, confined paths"]
   end
   SPA -->|"fetch /api, same origin"| Guard
-  subgraph ai["AI providers"]
+  subgraph ai["AI providers (one primary, one optional backup)"]
     Gemini["Gemini REST API"]
     Ollama["Ollama HTTP API"]
+    Compat["OpenAI-compatible API<br/>OpenRouter, Mistral, Groq, local server"]
+    Cloudflare["Cloudflare Workers AI<br/>/ai/v1 or /ai/run<br/>catalog check: free models only"]
   end
-  Provider --> Gemini
-  Provider --> Ollama
+  Chain --> Gemini
+  Chain --> Ollama
+  Chain --> Compat
+  Chain --> Cloudflare
 ```
 
 The browser only talks to the local Express server. In production (`npm start`) Express also serves the built SPA;
 in development Vite serves it and proxies `/api`. Model calls go through one `Provider` interface (`generateJson`
-with a zod schema), so Gemini, Ollama and the test fake are interchangeable. Reviews are cached on disk under a key built
-from `sha256(image bytes)`, the prompt version, the provider, the model and `sha256(brief)`, and identical requests
-that arrive at the same time share one model call.
+with a zod schema), so Gemini, Ollama, the OpenAI-compatible and Cloudflare adapters and the test fake are
+interchangeable. With a backup provider configured, a `FallbackProvider` asks the backup only when the primary is rate
+limited (after its own backoff), unreachable, or out of its daily free allowance; key, model and answer problems are
+reported, never hidden behind the backup. Reviews are cached on disk under a key built from `sha256(image bytes)`, the
+prompt version, the provider, the model and `sha256(brief)`; a stored review counts as a hit for any provider in the
+chain, a fresh one is stored under the provider that actually answered, and every AI result records who answered (shown
+as "Answered by ..." in the app). Identical requests that arrive at the same time share one model call.
 
 **Create identity, step by step.** `POST /api/projects/:id/create-identity` runs five steps strictly one after another
 and streams a `data: {json}` frame per event (`text/event-stream` framing, read with `fetch` and a stream reader):
@@ -211,8 +221,9 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
   headers and a Content-Security-Policy whose script hash is computed from the built `index.html` at startup.
 - **Storage safety**: every write goes to a temp file and is renamed into place; the store refuses any path that resolves
   outside `DATA_DIR`; ids are validated; uploads are sniffed by magic bytes, not by extension.
-- **Secrets**: the Gemini key is sent in a request header, never returned to the browser (Settings only reports whether
-  one is set), and redacted from provider error messages.
+- **Secrets**: provider keys and tokens come from `.env`, are sent in request headers, never returned to the browser
+  (Settings only reports whether each is set), and redacted (with the Cloudflare account id) from provider error
+  messages; a test plants distinctive fake secrets and checks every API response, error body and log line for them.
 - **Accessibility**: WAI-ARIA tabs with arrow/Home/End keys, dialogs that manage and return focus, focus moved to the
   new page's heading (and its title announced) after navigation, labelled regions and live status messages, contrast
   ratings in the Colors tab, 44 px touch targets on touch screens, `prefers-reduced-motion` support, and an axe-core
@@ -220,7 +231,7 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 - **Resilience**: pages and tabs are code-split and load behind skeletons shaped like the content; a route-level error
   boundary shows a friendly fallback instead of a blank page; when the server stops answering, one banner says so and
   retries on its own instead of a toast per failed request.
-- **Tests**: 552 (433 server, 119 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
+- **Tests**: 792 (659 server, 133 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
   downloads both zips over the real HTTP stack with a fake provider and a fake font server, so the suite needs no network.
 - **A Windows test-runner crash, worked around**: on the Windows development machine (Node 24), a process opening many
   loopback TCP connections occasionally died with a native fast-fail (exit code `0xC0000409`, no JS error), roughly once
@@ -233,7 +244,7 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
   inspect. JSON files plus atomic renames keep the app dependency-free and the data portable (copy the folder). The cost:
   no queries or indexes, and per-project write serialization is done in process.
 - **Local only.** Logos are often unreleased client work. Binding to loopback, with a Host/Origin guard, avoids accounts,
-  auth and hosting entirely; the only outbound traffic is the AI provider you choose and Google Fonts at identity export.
+  auth and hosting entirely; the only outbound traffic is the AI provider(s) you choose and Google Fonts at identity export.
 - **Swappable provider.** A small `Provider` interface keeps prompts and validation in one place, lets Ollama run fully
   offline, and makes every feature testable with a deterministic fake.
 - **AI for judgment, code for everything else.** Palettes are extracted, the type scale is computed, mockups and files
@@ -251,6 +262,9 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 - The default Gemini model name (`gemini-3.6-flash`, in `server/src/config.ts`) and free-tier availability change over
   time; check it against the current Gemini documentation. You can change the model in Settings without a restart.
 - Ollama support is best-effort: local vision models follow the JSON format less reliably than Gemini.
+- The OpenAI-compatible and Cloudflare adapters are tested against mocked response shapes only. Which models accept
+  images, follow the JSON shape and are free on your plan changes over time; `npm run bench:provider` (opt-in, spends
+  your free allowance) measures a model on the real review prompt before you rely on it.
 - The PDF report uses built-in Helvetica, so it covers Latin text only (other glyphs become `?`).
 - Type previews in the app use fonts installed on your computer (nothing is downloaded while you work); only the identity
   zip embeds the real font files.
@@ -267,8 +281,20 @@ npx tsc --noEmit -p server    # type-check the server, tests and scripts
 npm run build                 # type-check the server, type-check and build the web app
 ```
 
-Automated tests use a fake AI provider and a fake font server, so no key or network is needed. CI runs the same three
-commands on every push and pull request (`.github/workflows/ci.yml`).
+Automated tests use a fake AI provider, mocked provider APIs and a fake font server, so no key or network is needed.
+CI runs the same three commands on every push and pull request (`.github/workflows/ci.yml`).
+
+**Measuring a real provider** (never part of the tests; it makes real requests and spends the provider's free
+allowance):
+
+```sh
+npm run bench:provider -- --provider cloudflare --model @cf/vendor/model --dir path/to/logos --n 5 --yes
+```
+
+Without `--yes` it only prints what it would run and a warning. `--n` is required and capped at 10 unless `--force-n`
+is given; OpenRouter models must end in `:free`. It reports the success rate, how often the first reply failed the JSON
+schema, retries, p50/p95 latency, tokens, and (when Cloudflare reports them) neurons per review with an estimate of
+reviews per 10,000 neurons.
 
 ## Project structure
 
@@ -276,7 +302,9 @@ commands on every push and pull request (`.github/workflows/ci.yml`).
 LogoBench/
 ├── server/                  Express API (TypeScript, run with tsx)
 │   ├── src/
-│   │   ├── ai/              Provider interface, Gemini, Ollama, FakeProvider, JSON validation and backoff
+│   │   ├── ai/              Provider interface, Gemini, Ollama, OpenAI-compatible, Cloudflare, fallback chain,
+│   │   │                    error classifier, FakeProvider, JSON validation and backoff
+│   │   ├── bench/           pure helpers of the provider benchmark
 │   │   ├── review/          review and advanced review: prompts, zod schemas, cache
 │   │   ├── colors/          extraction, roles, HEX/RGB/CMYK
 │   │   ├── type/            curated pairings and size scale
@@ -289,7 +317,7 @@ LogoBench/
 │   │   ├── demo/            demo data set (invented brands, canned answers) and its seeder
 │   │   └── svg.ts, hostcheck.ts, storage.ts, projects.ts, forms.ts, settings.ts, ...
 │   ├── data-static/         curated Google Fonts list
-│   ├── scripts/             seed-demo.ts (CLI for the demo data set)
+│   ├── scripts/             seed-demo.ts (demo data set), bench-provider.ts (opt-in provider benchmark)
 │   └── tests/               server tests and fixtures
 ├── web/                     React SPA
 │   └── src/                 pages/, components/ui/, api.ts, theme.ts, __tests__/
@@ -313,7 +341,7 @@ configured. The server's settings API also accepts a `geminiKey`, which would be
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DEMO_MODE` | off | `1` or `true`: read-only demo. Seeds sample data into an empty `DATA_DIR` (default `<os temp>/logobench-demo`) at startup, refuses every write and upload with `403 DEMO_MODE`, never calls a model or reads `GEMINI_API_KEY`, turns on rate limits. |
+| `DEMO_MODE` | off | `1` or `true`: read-only demo. Seeds sample data into an empty `DATA_DIR` (default `<os temp>/logobench-demo`) at startup, refuses every write and upload with `403 DEMO_MODE`, never calls a model or reads `GEMINI_API_KEY` or any other provider credential, turns on rate limits. |
 | `HOST` | `127.0.0.1` | Listen address. A non-loopback address is refused unless `DEMO_MODE` is on (LogoBench has no login). |
 | `ALLOWED_HOSTS` | none | Demo mode only: public host names the Host/Origin guard accepts, comma-separated; exact names or one leading wildcard such as `*.onrender.com`. Render's and Hugging Face's own host name is added automatically. |
 | `TRUST_PROXY` | off | Number of reverse proxies in front of the app, so rate limits apply to the visitor's IP. Only set it behind a proxy (`render.yaml` does; the Docker image does not). |
@@ -322,11 +350,55 @@ configured. The server's settings API also accepts a `geminiKey`, which would be
 **Ollama.** In Settings, choose the Ollama provider, set the URL (default `http://127.0.0.1:11434`) and a vision model
 (default `llama3.2-vision`; pull it first with `ollama pull llama3.2-vision`).
 
+### AI providers
+
+Pick one provider in Settings and, optionally, a **backup provider**. Credentials live in `.env` only: the Settings page
+shows whether each one is set and never has a field for it, and the settings API refuses keys and tokens for the new
+providers.
+
+| Provider | `.env` | Settings |
+|---|---|---|
+| Gemini | `GEMINI_API_KEY` | model name |
+| Ollama | none | server URL, model name |
+| OpenAI-compatible | `OPENAI_COMPAT_API_KEY` (not needed for a server on `localhost`) | base URL (presets: OpenRouter, Mistral, Groq, local server), model id |
+| Cloudflare Workers AI | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (a token with Workers AI permission) | model id (`@cf/...`), transport (advanced) |
+
+- **OpenAI-compatible.** One generic adapter for any endpoint that speaks the OpenAI chat API. To switch between, say,
+  OpenRouter and Mistral, swap both the key in `.env` and the base URL in Settings. The base URL must be `https://`
+  (`http://` only for `localhost`, `127.0.0.0/8` or `[::1]`) and may not contain a user name, password or query string.
+  On OpenRouter only model ids ending in `:free` are accepted. Make sure the model accepts images.
+- **Cloudflare Workers AI.** There is no default model: paste an exact id from Cloudflare's catalogue. Candidates to
+  test (examples only; LogoBench cannot know which models are free on your plan, so verify before use):
+  `@cf/mistralai/mistral-small-3.1-24b-instruct`, `@cf/qwen/qwen3.8-27b`, `@cf/meta/llama-4-scout-17b-16e-instruct`,
+  `@cf/meta/llama-3.2-11b-vision-instruct`, `@cf/cloudflare/clef-flash`. Image-to-text models (LLaVA, Moondream) only
+  caption images and are not suitable for design review. Before the first request for a model, LogoBench looks it up
+  in your account's model catalogue (this costs no neurons) and refuses it if Cloudflare marks it as requiring Workers
+  Paid, if it is not in the catalogue, or if the lookup fails. The transport setting chooses between Cloudflare's
+  OpenAI-compatible endpoint (`/ai/v1/chat/completions`, the default) and the native `/ai/run/<model>` endpoint.
+- **Daily free allowance.** Cloudflare documents a free allowance of 10,000 neurons per day on the Workers Free plan,
+  resetting at 00:00 UTC; exceeding it returns an error rather than billing on the Workers Free plan (verify
+  Cloudflare's current terms). LogoBench then shows "Daily free limit reached" with the reset time in your local time
+  and, if you set one, answers from the backup provider.
+- **Backup provider.** Used only when the primary is rate limited (after retries), unreachable, or out of its daily
+  free allowance. Missing keys, rejected keys, unknown or paid-only models and unusable answers are shown to you instead.
+
+**Cost safety: free models only.** LogoBench never adds a paid plan and never asks for a card. It refuses non-`:free`
+OpenRouter models and Cloudflare models flagged as needing Workers Paid, and it maps "needs a paid plan / billing /
+credits" errors to a configuration error that is never retried or sent to the backup. It cannot tell whether a model or
+plan is free on other hosts: use only models and plans you have confirmed are free; paid usage is billed by the
+provider, not by LogoBench. The Cloudflare guard relies on Cloudflare's catalogue flag and cannot see which plan your
+account is on: **if the account is on Workers Paid, usage above the free allowance could be billed, so keep it on the
+Free plan.**
+
 **Your data.** Projects, logo versions, reviews, palettes, type systems, forms, compares and settings live under
 `data/` (gitignored). To back up or move your work, copy that folder, or point `DATA_DIR` elsewhere.
 
-**Privacy.** With Gemini selected, the logo (as a downscaled PNG) and the brief are sent to Google for each AI call.
-With Ollama, AI calls stay on your machine as long as the Ollama URL points to it. The identity zip downloads its fonts
+**Privacy.** With a hosted provider selected (Gemini, an OpenAI-compatible endpoint or Cloudflare), the logo (as a
+downscaled PNG) and the brief are sent to that provider for each AI call, and to the backup provider when it answers.
+Free tiers of some providers (for example the Gemini free tier and Mistral's Experiment plan) may use request data to
+improve or train their models; for confidential client logos use a paid tier, a provider with a zero-data-retention
+option, or Ollama, and check each provider's current terms. With Ollama, AI calls stay on your machine as long as the
+Ollama URL points to it. The identity zip downloads its fonts
 from Google Fonts at export time (that request carries only the font names); the zip itself works offline. Nothing else
 leaves the machine. Open the app as `127.0.0.1`, `localhost` or `[::1]`; other host names get a 403.
 
