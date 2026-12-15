@@ -152,7 +152,9 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
   attribute name so aliased namespace prefixes are covered too; CSS escapes are decoded before `url(...)`, `@import`,
   `expression(` and `javascript:` are stripped from styles. Illustrator-style DOCTYPEs with simple internal entities are
   expanded under caps on entity count, entity size and total expansion; external, parameter or nested entities are
-  refused. Hostile fixtures (billion laughs, external entity) are part of the tests.
+  refused. Complexity is capped too (elements, `<use>` count, reference depth and expanded size), because a 1.7 KB
+  SVG of nested `<use>` can keep the renderer busy for many seconds; every image decode also has a 5-second timeout.
+  Hostile fixtures (billion laughs, external entity, `<use>` fan-out) are part of the tests.
 - **Prompt-injection fencing**: the brief and filled forms are wrapped in `<brief>` tags and described to the model as
   data; text inside the logo image is declared content, never instructions; personality notes fed into the type prompt
   are fenced, single-line and stripped of angle brackets.
