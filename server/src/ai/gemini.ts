@@ -1,5 +1,5 @@
 import { AiError, type GenerateRequest, type Provider } from "./provider.js";
-import { generateValidated, withBackoff } from "./structured.js";
+import { generateValidated, toModelJsonSchema, withBackoff, withHint } from "./structured.js";
 import { DEFAULT_GEMINI_MODEL, GEMINI_TIMEOUT_MS } from "../config.js";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -17,6 +17,8 @@ export type GeminiOpts = {
 export class GeminiProvider implements Provider {
   readonly name = "gemini";
   readonly model: string;
+  /** Set once Gemini rejects a responseJsonSchema: later calls on this instance use plain JSON mode. */
+  private schemaRejected = false;
   constructor(private opts: GeminiOpts = {}) {
     this.model = opts.model || DEFAULT_GEMINI_MODEL;
   }
@@ -25,8 +27,8 @@ export class GeminiProvider implements Provider {
     // Checked before any network activity.
     if (!this.opts.apiKey) throw new AiError("NO_KEY", "No Gemini API key configured");
     return generateValidated(
-      () =>
-        withBackoff(() => this.callOnce(req), {
+      (hint) =>
+        withBackoff(() => this.callOnce(req, hint), {
           // Gemini 503 "high demand" spikes usually clear within seconds: wait 2s, 4s, 8s before giving up.
           retries: this.opts.retries ?? 3,
           baseMs: this.opts.baseMs ?? 2000,
@@ -41,7 +43,19 @@ export class GeminiProvider implements Provider {
     return key ? s.split(key).join("[redacted]") : s;
   }
 
-  private async callOnce<T>(req: GenerateRequest<T>): Promise<string> {
+  private async callOnce<T>(req: GenerateRequest<T>, hint?: string): Promise<string> {
+    const schema = this.schemaRejected ? undefined : toModelJsonSchema(req.schema);
+    try {
+      return await this.request(req, hint, schema);
+    } catch (e) {
+      if (!(e instanceof SchemaRejected)) throw e;
+      // Gemini refused the schema itself (unsupported keyword, too complex): retry once in plain JSON mode and remember.
+      this.schemaRejected = true;
+      return this.request(req, hint, undefined);
+    }
+  }
+
+  private async request<T>(req: GenerateRequest<T>, hint: string | undefined, schema: Record<string, unknown> | undefined): Promise<string> {
     const doFetch = this.opts.fetch ?? globalThis.fetch;
     const body = {
       systemInstruction: { parts: [{ text: req.system }] },
@@ -49,12 +63,12 @@ export class GeminiProvider implements Provider {
         {
           role: "user",
           parts: [
-            { text: req.prompt },
+            { text: withHint(req.prompt, hint) },
             ...req.images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.bytes.toString("base64") } })),
           ],
         },
       ],
-      generationConfig: { responseMimeType: "application/json" },
+      generationConfig: { responseMimeType: "application/json", ...(schema ? { responseJsonSchema: schema } : {}) },
     };
     let res: Response;
     try {
@@ -68,7 +82,12 @@ export class GeminiProvider implements Provider {
       if (e instanceof Error && e.name === "TimeoutError") throw new AiError("NETWORK", "The Gemini API request timed out");
       throw new AiError("NETWORK", "Could not reach the Gemini API");
     }
-    if (!res.ok) throw await this.httpError(res);
+    if (!res.ok) {
+      const { detail, msg } = await this.readError(res);
+      const error = this.httpError(res, detail, msg);
+      if (schema && res.status === 400 && SCHEMA_ERROR_RE.test(msg)) throw new SchemaRejected(error);
+      throw error;
+    }
     let data: any;
     try {
       data = await res.json();
@@ -80,14 +99,18 @@ export class GeminiProvider implements Provider {
     return text;
   }
 
-  private async httpError(res: Response): Promise<AiError> {
+  /** The error body's detail and its message with the key scrubbed out. */
+  private async readError(res: Response): Promise<{ detail: any; msg: string }> {
     let detail: any;
     try {
       detail = (await res.json())?.error;
     } catch {
       detail = undefined;
     }
-    const msg = this.scrub(String(detail?.message ?? res.statusText ?? "request failed"));
+    return { detail, msg: this.scrub(String(detail?.message ?? res.statusText ?? "request failed")) };
+  }
+
+  private httpError(res: Response, detail: any, msg: string): AiError {
     if (res.status === 429) {
       return new AiError("RATE_LIMIT", "Gemini rate limit or quota reached", { retryAfterSec: retryAfter(res, detail) });
     }
@@ -107,6 +130,15 @@ export class GeminiProvider implements Provider {
     }
     if (res.status >= 500) return new AiError("NETWORK", `Gemini server error (${res.status})`);
     return new AiError("BAD_OUTPUT", `Gemini request failed (${res.status}): ${msg}`);
+  }
+}
+
+/** A 400 about the response schema (field name or content) rather than the image, prompt or key. */
+const SCHEMA_ERROR_RE = /schema|generation_?config|response_?json|responseJsonSchema/i;
+
+class SchemaRejected extends Error {
+  constructor(readonly error: AiError) {
+    super(error.message);
   }
 }
 

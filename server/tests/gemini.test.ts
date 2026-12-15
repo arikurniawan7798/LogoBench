@@ -5,6 +5,7 @@ import { OllamaProvider } from "../src/ai/ollama.js";
 import { FakeProvider } from "../src/ai/fake.js";
 import { createProvider } from "../src/ai/provider.js";
 import { DEFAULT_GEMINI_MODEL } from "../src/config.js";
+import { toModelJsonSchema } from "../src/ai/structured.js";
 
 // fetch mock that never resolves but honours AbortSignal, like real fetch
 const hang = () =>
@@ -36,6 +37,57 @@ describe("GeminiProvider", () => {
     expect(body.generationConfig.responseMimeType).toBe("application/json");
     const parts = body.contents[0].parts;
     expect(parts.some((p: any) => p.inlineData?.mimeType === "image/png" && p.inlineData.data === Buffer.from("hi").toString("base64"))).toBe(true);
+  });
+  it("sends the request schema as responseJsonSchema (native structured output)", async () => {
+    const f = vi.fn().mockResolvedValue(ok('{"score": 4}'));
+    await mk(f).generateJson(req);
+    const body = JSON.parse(f.mock.calls[0][1].body);
+    expect(body.generationConfig.responseJsonSchema).toEqual(toModelJsonSchema(schema));
+    expect(body.generationConfig.responseJsonSchema.$schema).toBeUndefined();
+    expect(body.generationConfig.responseJsonSchema.required).toEqual(["score"]);
+  });
+  it("unrepresentable schema: plain JSON mode, no responseJsonSchema", async () => {
+    const f = vi.fn().mockResolvedValue(ok('{"when": 1}'));
+    const odd = z.object({ when: z.number() }).transform((o) => o.when);
+    await expect(mk(f).generateJson({ ...req, schema: odd })).resolves.toBe(1);
+    const body = JSON.parse(f.mock.calls[0][1].body);
+    expect(body.generationConfig).toEqual({ responseMimeType: "application/json" });
+  });
+  it("400 rejecting the schema: retried once without it, and remembered for this provider", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(json(400, { error: { message: "Invalid JSON payload received. Unknown name \"responseJsonSchema\" at 'generation_config'" } }))
+      .mockImplementation(async () => ok('{"score": 3}'));
+    const p = mk(f);
+    await expect(p.generateJson(req)).resolves.toEqual({ score: 3 });
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(f.mock.calls[0][1].body).generationConfig.responseJsonSchema).toBeDefined();
+    expect(JSON.parse(f.mock.calls[1][1].body).generationConfig.responseJsonSchema).toBeUndefined();
+    await p.generateJson(req);
+    expect(f).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(f.mock.calls[2][1].body).generationConfig.responseJsonSchema).toBeUndefined();
+  });
+  it("a 400 unrelated to the schema is not retried as a schema fallback", async () => {
+    const f = vi.fn().mockImplementation(async () => json(400, { error: { message: "Request contains an invalid argument: image too large" } }));
+    await expect(mk(f).generateJson(req)).rejects.toMatchObject({ code: "BAD_OUTPUT" });
+    // the existing single BAD_OUTPUT retry, both still with the schema
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(f.mock.calls[1][1].body).generationConfig.responseJsonSchema).toBeDefined();
+  });
+  it("schema rejected twice in a row surfaces the error (no loop)", async () => {
+    const f = vi.fn().mockImplementation(async () => json(400, { error: { message: "response_json_schema is invalid" } }));
+    await expect(mk(f).generateJson(req)).rejects.toMatchObject({ code: "BAD_OUTPUT" });
+    expect(f.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+  it("the BAD_OUTPUT retry appends the corrective hint to the user prompt", async () => {
+    const f = vi.fn().mockResolvedValueOnce(ok('{"other": 1}')).mockResolvedValueOnce(ok('{"score": 5}'));
+    await expect(mk(f).generateJson(req)).resolves.toEqual({ score: 5 });
+    const first = JSON.parse(f.mock.calls[0][1].body).contents[0].parts[0].text;
+    const second = JSON.parse(f.mock.calls[1][1].body).contents[0].parts[0].text;
+    expect(first).toBe("p");
+    expect(second.startsWith("p\n\n")).toBe(true);
+    expect(second).toMatch(/did not match the required JSON shape: at score/);
+    expect(JSON.parse(f.mock.calls[1][1].body).systemInstruction.parts[0].text).toBe("sys");
   });
   it("429 -> RATE_LIMIT with retryAfterSec from header", async () => {
     const f = vi.fn().mockResolvedValue(json(429, { error: { message: "quota" } }, { "retry-after": "17" }));
@@ -120,16 +172,39 @@ describe("GeminiProvider", () => {
 });
 
 describe("OllamaProvider", () => {
-  it("posts to /api/chat with base64 images and format json", async () => {
+  it("posts to /api/chat with base64 images and the JSON schema as format", async () => {
     const f = vi.fn().mockResolvedValue(json(200, { message: { content: '{"score": 2}' } }));
     const p = new OllamaProvider({ model: "llava", url: "http://h:1/", fetch: f as any, sleep: async () => {}, retries: 0 });
     await expect(p.generateJson(req)).resolves.toEqual({ score: 2 });
     const [url, init] = f.mock.calls[0];
     expect(url).toBe("http://h:1/api/chat");
     const body = JSON.parse(init.body);
-    expect(body.format).toBe("json");
+    expect(body.format).toEqual(toModelJsonSchema(schema));
+    expect(body.format.type).toBe("object");
     expect(body.stream).toBe(false);
     expect(body.messages[1].images).toEqual([Buffer.from("hi").toString("base64")]);
+  });
+  it("400 with a schema format: retried once with plain format json, remembered", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(json(400, { error: "invalid format" }))
+      .mockImplementation(async () => json(200, { message: { content: '{"score": 2}' } }));
+    const p = new OllamaProvider({ model: "llava", url: "http://h:1", fetch: f as any, sleep: async () => {}, retries: 0 });
+    await expect(p.generateJson(req)).resolves.toEqual({ score: 2 });
+    expect(JSON.parse(f.mock.calls[1][1].body).format).toBe("json");
+    await p.generateJson(req);
+    expect(JSON.parse(f.mock.calls[2][1].body).format).toBe("json");
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+  it("the BAD_OUTPUT retry appends the corrective hint to the user message", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, { message: { content: '{"nope": 1}' } }))
+      .mockResolvedValueOnce(json(200, { message: { content: '{"score": 2}' } }));
+    const p = new OllamaProvider({ model: "llava", url: "http://h:1", fetch: f as any, sleep: async () => {}, retries: 0 });
+    await expect(p.generateJson(req)).resolves.toEqual({ score: 2 });
+    expect(JSON.parse(f.mock.calls[0][1].body).messages[1].content).toBe("p");
+    expect(JSON.parse(f.mock.calls[1][1].body).messages[1].content).toMatch(/did not match the required JSON shape/);
   });
   it("404 -> BAD_MODEL telling the user to ollama pull, one call", async () => {
     const f = vi.fn().mockResolvedValue(json(404, { error: "model not found" }));
