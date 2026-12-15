@@ -10,11 +10,12 @@ import { createApp } from "../src/app.js";
 import { seedDemo } from "../src/demo/seed.js";
 import { DEMO_ALLOWED_WRITES, DEMO_MESSAGE, DemoModeError } from "../src/demo/guard.js";
 import { FakeProvider } from "../src/ai/fake.js";
+import { HEAVY_MIDDLEWARE_NAME } from "../src/ratelimit.js";
 
 /* ---------------- route enumeration (walks Express 4's router stack) ---------------- */
 
 type Layer = {
-  route?: { path: unknown; methods: Record<string, boolean> };
+  route?: { path: unknown; methods: Record<string, boolean>; stack: { name: string }[] };
   name?: string;
   handle?: { stack?: Layer[] };
   regexp?: RegExp & { fast_slash?: boolean };
@@ -36,12 +37,13 @@ function mountPath(layer: Layer): string {
 }
 
 /** Every route registered on the app, as "METHOD /path" with :params (trailing slashes trimmed). */
-function listRoutes(app: Express): string[] {
+function listRoutes(app: Express, only?: (route: NonNullable<Layer["route"]>) => boolean): string[] {
   const out: string[] = [];
   const walk = (stack: Layer[], prefix: string) => {
     for (const layer of stack) {
       if (layer.route) {
         const p = typeof layer.route.path === "string" ? layer.route.path : String(layer.route.path);
+        if (only && !only(layer.route)) continue;
         for (const m of Object.keys(layer.route.methods)) {
           if (m === "_all") throw new Error(`app.all() route ${p}: decide explicitly how the demo treats it`);
           out.push(`${m.toUpperCase()} ${(prefix + p).replace(/(.)\/$/, "$1")}`);
@@ -106,6 +108,19 @@ const BLOCKED_WRITES = [
   "PUT /api/settings",
 ];
 
+/**
+ * CPU-heavy routes: each must carry the heavy-route middleware (rate budget + concurrency gate) where it is defined.
+ * A new render route that is not listed here, or a listed one without the middleware, fails the test.
+ */
+const HEAVY_ROUTES = [
+  "GET /api/projects/:id/export.zip",
+  "GET /api/projects/:id/identity.zip",
+  "GET /api/projects/:id/mockups/:file",
+  "GET /api/projects/:id/report.pdf",
+  "POST /api/tools/background",
+  "POST /api/tools/favicons",
+];
+
 /* ---------------- fixtures ---------------- */
 
 let dir: string;
@@ -160,6 +175,12 @@ describe("demo route matrix", () => {
     expect(reads).toEqual(REVIEWED_READS);
     expect(writes).toEqual([...BLOCKED_WRITES, ...DEMO_ALLOWED_WRITES].sort());
     expect(DEMO_ALLOWED_WRITES).toEqual(["POST /api/tools/favicons", "POST /api/tools/background"]);
+  });
+
+  it("every heavy route carries the heavy-route middleware, in demo and in local mode", () => {
+    const heavy = (r: NonNullable<Layer["route"]>) => r.stack.some((l) => l.name === HEAVY_MIDDLEWARE_NAME);
+    expect(listRoutes(app, heavy)).toEqual(HEAVY_ROUTES);
+    expect(listRoutes(createApp({ dataDir: dir, hostCheck: false }), heavy)).toEqual(HEAVY_ROUTES);
   });
 
   it("every non-allow-listed write answers 403 DEMO_MODE and nothing on disk changes, no network, no AI", async () => {
@@ -263,7 +284,13 @@ describe("demo mode: health, host guard and rate limits", () => {
     const early = await request(a).get("/api/health");
     expect(early.status).toBe(503);
     expect(early.body).toEqual({ ok: false, seeding: true });
+    for (const p of ["/api/projects", "/api/config", `/api/projects/${ids.project}/report.pdf`]) {
+      const res = await request(a).get(p);
+      expect(res.status, p).toBe(503);
+      expect(res.body, p).toEqual({ ok: false, seeding: true });
+    }
     ready = true;
+    expect((await request(a).get("/api/projects")).status).toBe(200);
     const later = await request(a).get("/api/health");
     expect(later.status).toBe(200);
     expect(later.body).toEqual({ ok: true });
@@ -284,6 +311,9 @@ describe("demo mode: health, host guard and rate limits", () => {
     let last = 0;
     for (let i = 0; i < 125 && last !== 429; i++) last = (await request(a).get("/api/mockups")).status;
     expect(last).toBe(429);
+    // The web app's mode check and the health probe are never limited.
+    expect((await request(a).get("/api/config")).status).toBe(200);
+    expect((await request(a).get("/api/health")).status).toBe(200);
   }, 60_000);
 
   it("trustProxy sets Express's trust proxy hop count", () => {

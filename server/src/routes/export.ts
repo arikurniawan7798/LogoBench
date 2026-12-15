@@ -8,6 +8,7 @@ import { buildExportZip } from "../export/package.js";
 import { makeFavicons } from "../export/favicon.js";
 import { makeBackground } from "../export/background.js";
 import { logoUpload } from "./projects.js";
+import { heavyOf } from "../ratelimit.js";
 
 const asInt = (v: unknown): number => (typeof v === "number" ? v : typeof v === "string" && /^\d{1,6}$/.test(v.trim()) ? Number(v) : NaN);
 
@@ -17,7 +18,7 @@ export function exportRouter(ctx: AppContext): Router {
   const handle = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) =>
     fn(req, res).catch(next);
 
-  r.get("/projects/:id/export.zip", handle(async (req, res) => {
+  r.get("/projects/:id/export.zip", heavyOf(ctx), handle(async (req, res) => {
     const id = req.params.id as string;
     const project = await ctx.projects.get(ctx, id);
     const { zip, skipped } = await buildExportZip(ctx, id, {});
@@ -28,7 +29,7 @@ export function exportRouter(ctx: AppContext): Router {
     res.end(zip);
   }));
 
-  r.post("/tools/favicons", logoUpload(ctx), handle(async (req, res) => {
+  r.post("/tools/favicons", heavyOf(ctx), logoUpload(ctx), handle(async (req, res) => {
     if (!req.file) throw new HttpError(400, "Missing file field 'logo'");
     const { mime, bytes } = prepareImage(req.file.buffer);
     const files: Record<string, Uint8Array> = {};
@@ -40,7 +41,7 @@ export function exportRouter(ctx: AppContext): Router {
     res.end(zip);
   }));
 
-  r.post("/tools/background", logoUpload(ctx), handle(async (req, res) => {
+  r.post("/tools/background", heavyOf(ctx), logoUpload(ctx), handle(async (req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const logo = req.file ? prepareImage(req.file.buffer) : undefined;
     const png = await makeBackground({ width: asInt(b.width), height: asInt(b.height), color: String(b.color ?? ""), logo });

@@ -22,7 +22,7 @@ import { loadSettings } from "./settings.js";
 import { errorHandler } from "./errors.js";
 import { MAX_UPLOAD_BYTES, MAX_JSON_BYTES } from "./limits.js";
 import { hostGuard, type HostCheckOptions } from "./hostcheck.js";
-import { DEMO_RATE_LIMITS, rateLimit, type RateLimitOptions } from "./ratelimit.js";
+import { createRateLimits, DEMO_RATE_LIMITS, heavyPassThrough, type RateLimitOptions } from "./ratelimit.js";
 import { DemoDisabledProvider, demoReadOnly, DEMO_JSON_BYTES, DEMO_UPLOAD_BYTES } from "./demo/guard.js";
 import { inlineScriptHashes, securityHeaders, spaContentSecurityPolicy } from "./security.js";
 
@@ -39,7 +39,7 @@ export function createApp(
     demo?: boolean;
     /** Demo banner source link (DEMO_REPO_URL). Default: from the environment. */
     repoUrl?: string;
-    /** Per-IP rate limits. Default: DEMO_RATE_LIMITS in demo mode, off otherwise. */
+    /** Per-client rate limits and the heavy-render concurrency gate. Default: DEMO_RATE_LIMITS in demo mode, off otherwise. */
     rateLimit?: RateLimitOptions | false;
     /** Express "trust proxy" hop count (TRUST_PROXY). Default: off. */
     trustProxy?: number | false;
@@ -65,6 +65,9 @@ export function createApp(
       : { uploadBytes, jsonBytes },
     fontFetcher: deps.fontFetcher, // undefined: downloadFont uses global fetch
   };
+  const limitOpts = deps.rateLimit ?? (demo ? DEMO_RATE_LIMITS : false);
+  const limiters = limitOpts ? createRateLimits(limitOpts) : null;
+  ctx.heavy = limiters?.heavy ?? heavyPassThrough();
   const ready = deps.ready ?? (() => true);
   const health = (_req: express.Request, res: express.Response) => {
     if (!ready()) res.status(503).json({ ok: false, seeding: true });
@@ -75,11 +78,16 @@ export function createApp(
   app.disable("x-powered-by");
   if (deps.trustProxy) app.set("trust proxy", deps.trustProxy);
   app.use(securityHeaders());
-  const limits = deps.rateLimit ?? (demo ? DEMO_RATE_LIMITS : false);
-  if (limits) app.use(rateLimit(limits));
+  if (limiters) app.use(limiters.general);
   // Hosting platforms probe the health check on an internal address; it reveals nothing, so the demo answers any Host.
   if (demo) app.get("/api/health", health);
   if (deps.hostCheck !== false) app.use(hostGuard(deps.hostCheck ?? { port: loadConfig().port }));
+  // While the demo seeds its data, every API request waits for it (503, like health) instead of seeing a half-filled store.
+  app.use("/api", (_req, res, next) => {
+    if (ready()) return next();
+    res.setHeader("Retry-After", "2");
+    res.status(503).json({ ok: false, seeding: true });
+  });
   if (demo) app.use(demoReadOnly());
   app.use(express.json({ limit: ctx.limits.jsonBytes }));
   app.locals.ctx = ctx;

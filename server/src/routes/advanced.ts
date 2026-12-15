@@ -9,6 +9,7 @@ import { advancedReview } from "../review/advanced.js";
 import { advancedSchema } from "../review/schema.js";
 import { MAX_BRIEF_CHARS } from "../review/review.js";
 import { buildReportPdf } from "../report/pdf.js";
+import { heavyOf } from "../ratelimit.js";
 
 const body = z.object({ brief: z.string().max(MAX_BRIEF_CHARS).optional(), force: z.boolean().optional() });
 
@@ -38,7 +39,7 @@ export function advancedRouter(ctx: AppContext): Router {
     res.json({ result: parsed.data, cached: true, createdAt: stored.createdAt });
   }));
 
-  r.get("/report.pdf", handle(async (req, res) => {
+  r.get("/report.pdf", heavyOf(ctx), handle(async (req, res) => {
     const id = req.params.id as string;
     const project = await ctx.projects.get(ctx, id); // 404 for unknown project
     const stored = await readReview<unknown>(ctx, id, "advanced-review");

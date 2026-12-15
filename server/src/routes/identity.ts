@@ -3,6 +3,7 @@ import type { AppContext } from "../context.js";
 import { contentDisposition } from "../http.js";
 import { HttpError } from "../errors.js";
 import { buildIdentityZip } from "../identity/bundle.js";
+import { heavyOf } from "../ratelimit.js";
 import { isCreateIdentityRunning, runCreateIdentity, stepError, type StepEvent } from "../identity/workflow.js";
 
 /** Mounted at /api. */
@@ -35,7 +36,7 @@ export function identityRouter(ctx: AppContext): Router {
     res.end();
   }));
 
-  r.get("/projects/:id/identity.zip", handle(async (req, res) => {
+  r.get("/projects/:id/identity.zip", heavyOf(ctx), handle(async (req, res) => {
     const id = req.params.id as string;
     const project = await ctx.projects.get(ctx, id);
     const { zip, warnings } = await buildIdentityZip(ctx, id);
