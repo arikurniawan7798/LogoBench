@@ -197,9 +197,9 @@ needed. Do not add any secrets. Spaces can also be embedded in an iframe on hugg
   no CDN, no container registry (the host builds the image from the repository), and no custom domain purchase is
   needed (the platform's subdomain works).
 - **Rate limits** protect the free CPU and bandwidth: per visitor (IPv4 address or IPv6 /64), 120 API requests per
-  minute and 30 per minute for the heavy renders (mockup PNGs, zips, PDF report, Tools), and at most 2 renders at a
-  time overall and 1 per visitor. Over a limit the server answers `429` (or `503` when all render slots are busy) with
-  `Retry-After`. Static files, the health check and the mode check (`/api/config`) are not limited.
+  minute and 30 per minute for the heavy renders (mockup PNGs, zips, PDF report, Tools). Only 2 renders run at a time;
+  others wait in a queue (at most 24 waiting, 6 per visitor, 20 s each). Over a limit the server answers `429` (or
+  `503` when a render waited too long for a slot) with `Retry-After`. Static files, the health check and the mode check (`/api/config`) are not limited.
 - **Simple images only.** SVGs are refused when they are too complex to render cheaply (over 5,000 elements, over 50
   `<use>`, or too many repeated copies once references are expanded), and every image decode has a 5-second timeout.
 - **Small uploads only.** The only accepted uploads are the Tools' images, capped at 2 MB, processed in memory and

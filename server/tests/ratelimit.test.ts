@@ -101,20 +101,52 @@ describe("normalizePath", () => {
 });
 
 describe("ConcurrencyGate", () => {
-  it("limits jobs globally and per client; release is idempotent", () => {
-    const g = new ConcurrencyGate(2, 1);
-    const a = g.tryAcquire("a");
-    expect("release" in a).toBe(true);
-    expect(g.tryAcquire("a")).toEqual({ refused: "client" });
-    const b = g.tryAcquire("b");
-    expect(g.tryAcquire("c")).toEqual({ refused: "global" });
-    if ("release" in a) {
-      a.release();
-      a.release();
-    }
-    expect(g.active).toBe(1);
-    expect("release" in g.tryAcquire("c")).toBe(true);
-    if ("release" in b) b.release();
+  const opts = { global: 2, perClient: 3, queue: 3, waitMs: 1_000 };
+  it("runs `global` jobs at once and queues the rest in order; release is idempotent", async () => {
+    const g = new ConcurrencyGate(opts);
+    const a = await g.acquire("a");
+    const b = await g.acquire("b");
+    if (!("release" in a) || !("release" in b)) throw new Error("expected slots");
+    const order: string[] = [];
+    const c = g.acquire("c").then((r) => (order.push("c"), r));
+    const d = g.acquire("d").then((r) => (order.push("d"), r));
+    expect(g.active).toBe(2);
+    expect(g.waiting).toBe(2);
+    a.release();
+    a.release(); // idempotent: frees one slot only
+    const rc = await c;
+    expect(order).toEqual(["c"]);
+    expect(g.active).toBe(2);
+    b.release();
+    const rd = await d;
+    expect(order).toEqual(["c", "d"]);
+    for (const r of [rc, rd]) if ("release" in r) r.release();
+    expect(g.active).toBe(0);
+  });
+
+  it("refuses a client over its share (running + waiting) and a full queue", async () => {
+    const g = new ConcurrencyGate(opts);
+    const held = [await g.acquire("x"), await g.acquire("x")];
+    void g.acquire("x"); // queued: x now has 3
+    expect(await g.acquire("x")).toEqual({ refused: "client" });
+    void g.acquire("y");
+    void g.acquire("z");
+    expect(g.waiting).toBe(3);
+    expect(await g.acquire("w")).toEqual({ refused: "busy" });
+    for (const h of held) if ("release" in h) h.release();
+  });
+
+  it("a waiter gives up after waitMs, or when its client goes away, and frees its place", async () => {
+    const g = new ConcurrencyGate({ ...opts, waitMs: 30 });
+    const held = [await g.acquire("a"), await g.acquire("b")];
+    expect(await g.acquire("c")).toEqual({ refused: "busy" }); // timed out in the queue
+    expect(g.waiting).toBe(0);
+    const ac = new AbortController();
+    const gone = g.acquire("d", ac.signal);
+    ac.abort();
+    expect(await gone).toEqual({ refused: "aborted" });
+    expect(g.waiting).toBe(0);
+    for (const h of held) if ("release" in h) h.release();
   });
 });
 
@@ -128,7 +160,7 @@ describe("rate limit middleware", () => {
     const limits = createRateLimits({
       general: { limit: 4, windowMs: 60_000 },
       heavy: { limit: 2, windowMs: 60_000 },
-      concurrency: { global: 1, perClient: 1 },
+      concurrency: { global: 1, perClient: 2, queue: 5, waitMs: 2_000 },
       now: () => t,
     });
     app = express();
@@ -181,15 +213,14 @@ describe("rate limit middleware", () => {
     }
   });
 
-  it("a second heavy job from the same client waits its turn (429), and a slot frees when the job finishes", async () => {
+  it("heavy jobs wait for a free slot instead of failing (the Mockups tab loads 5 at once)", async () => {
     const first = request(app).get("/api/projects/a/export.zip").then((r) => r.status);
     while (!release) await new Promise((r) => setTimeout(r, 5));
-    const second = await request(app).get("/api/projects/a/report.pdf");
-    expect(second.status).toBe(429);
-    expect(second.headers["retry-after"]).toBe("2");
+    const second = request(app).get("/api/projects/a/report.pdf").then((r) => r.status);
+    await new Promise((r) => setTimeout(r, 50));
     release();
     expect(await first).toBe(200);
-    expect((await request(app).get("/api/projects/a/report.pdf")).status).toBe(200);
+    expect(await second).toBe(200);
   });
 
   it("a client that gives up on a hung render frees its slot", async () => {
@@ -201,11 +232,11 @@ describe("rate limit middleware", () => {
 });
 
 describe("global concurrency", () => {
-  it("answers 503 SERVER_BUSY with Retry-After when all render slots are taken", async () => {
+  it("answers 503 SERVER_BUSY with Retry-After when a render waited too long for a slot", async () => {
     const limits = createRateLimits({
       general: { limit: 100, windowMs: 60_000 },
       heavy: { limit: 100, windowMs: 60_000 },
-      concurrency: { global: 1, perClient: 1 },
+      concurrency: { global: 1, perClient: 2, queue: 5, waitMs: 50 },
     });
     let release: (() => void) | null = null;
     const app = express();
@@ -217,6 +248,13 @@ describe("global concurrency", () => {
     app.get("/api/fast", limits.heavy, (_req, res) => void res.send("ok"));
     const first = request(app).get("/api/slow").set("X-Forwarded-For", "198.51.100.1").then((r) => r.status);
     while (!release) await new Promise((r) => setTimeout(r, 5));
+    // The same client is over its share once it has 1 running + 1 waiting.
+    const waiting = request(app).get("/api/fast").set("X-Forwarded-For", "198.51.100.1").then((r) => r.status);
+    await new Promise((r) => setTimeout(r, 10));
+    const over = await request(app).get("/api/fast").set("X-Forwarded-For", "198.51.100.1");
+    expect(over.status).toBe(429);
+    expect(over.headers["retry-after"]).toBe("2");
+    expect(await waiting).toBe(503); // waited 50 ms, then gave up
     const busy = await request(app).get("/api/fast").set("X-Forwarded-For", "198.51.100.2");
     expect(busy.status).toBe(503);
     expect(busy.headers["retry-after"]).toBe("2");

@@ -103,42 +103,95 @@ export function clientKey(ip: string | undefined): string {
   return `${ipv6Hextets(bare.toLowerCase()).slice(0, 4).join(":")}::/64`;
 }
 
-/** At most `global` jobs at once, and at most `perClient` per client key. */
+export type ConcurrencyOptions = {
+  /** Jobs running at once, in total. */
+  global: number;
+  /** Jobs per client, running plus waiting (a browser loads up to ~6 images in parallel; the Mockups tab asks for 5). */
+  perClient: number;
+  /** Jobs waiting for a slot, in total. */
+  queue: number;
+  /** How long a job may wait for a slot before it is refused. */
+  waitMs: number;
+};
+type Slot = { release: () => void };
+export type GateResult = Slot | { refused: "client" | "busy" | "aborted" };
+
+/**
+ * Runs at most `global` jobs at once; others wait in a bounded FIFO queue (refused when the client already has
+ * `perClient` jobs, the queue is full, the wait exceeds `waitMs`, or the request is aborted while waiting).
+ */
 export class ConcurrencyGate {
   private running = 0;
   private readonly perKey = new Map<string, number>();
-  constructor(private readonly global: number, private readonly perClient: number) {}
+  private readonly waiters: { key: string; start: () => void }[] = [];
+  constructor(private readonly opts: ConcurrencyOptions) {}
 
   get active(): number {
     return this.running;
   }
+  get waiting(): number {
+    return this.waiters.length;
+  }
 
-  /** A release function (idempotent), or why the job cannot start now. */
-  tryAcquire(key: string): { release: () => void } | { refused: "client" | "global" } {
-    const mine = this.perKey.get(key) ?? 0;
-    if (mine >= this.perClient) return { refused: "client" };
-    if (this.running >= this.global) return { refused: "global" };
+  private count(key: string, delta: number): void {
+    const n = (this.perKey.get(key) ?? 0) + delta;
+    if (n > 0) this.perKey.set(key, n);
+    else this.perKey.delete(key);
+  }
+
+  private slot(key: string): Slot {
     this.running++;
-    this.perKey.set(key, mine + 1);
     let done = false;
     return {
       release: () => {
         if (done) return;
         done = true;
         this.running--;
-        const n = (this.perKey.get(key) ?? 1) - 1;
-        if (n > 0) this.perKey.set(key, n);
-        else this.perKey.delete(key);
+        this.count(key, -1);
+        const next = this.waiters.shift();
+        if (next) next.start();
       },
     };
+  }
+
+  acquire(key: string, signal?: AbortSignal): Promise<GateResult> {
+    if ((this.perKey.get(key) ?? 0) >= this.opts.perClient) return Promise.resolve({ refused: "client" });
+    if (this.running < this.opts.global && this.waiters.length === 0) {
+      this.count(key, 1);
+      return Promise.resolve(this.slot(key));
+    }
+    if (this.waiters.length >= this.opts.queue) return Promise.resolve({ refused: "busy" });
+    this.count(key, 1);
+    return new Promise<GateResult>((resolve) => {
+      const leave = (why: "busy" | "aborted") => {
+        const i = this.waiters.indexOf(waiter);
+        if (i >= 0) this.waiters.splice(i, 1);
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        this.count(key, -1);
+        resolve({ refused: why });
+      };
+      const onAbort = () => leave("aborted");
+      const timer = setTimeout(() => leave("busy"), this.opts.waitMs);
+      const waiter = {
+        key,
+        start: () => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          resolve(this.slot(key));
+        },
+      };
+      this.waiters.push(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
   }
 }
 
 export type RateLimitOptions = {
   general: RateLimitRule;
   heavy: RateLimitRule;
-  /** Concurrent heavy renders allowed: in total and per client. */
-  concurrency: { global: number; perClient: number };
+  /** Concurrent heavy renders: slots, per-client share, queue length and maximum wait. */
+  concurrency: ConcurrencyOptions;
   now?: () => number;
 };
 
@@ -146,7 +199,7 @@ export type RateLimitOptions = {
 export const DEMO_RATE_LIMITS: RateLimitOptions = {
   general: { limit: 120, windowMs: 60_000 },
   heavy: { limit: 30, windowMs: 60_000 },
-  concurrency: { global: 2, perClient: 1 },
+  concurrency: { global: 2, perClient: 6, queue: 24, waitMs: 20_000 },
 };
 
 /** Never limited: the platform's health probe and the web app's mode check (which must not fail into a wrong UI). */
@@ -179,7 +232,7 @@ export const heavyOf = (ctx: { heavy?: RequestHandler }): RequestHandler => ctx.
 export function createRateLimits(opts: RateLimitOptions): { general: RequestHandler; heavy: RequestHandler } {
   const general = new FixedWindowLimiter({ ...opts.general, now: opts.now });
   const heavyBudget = new FixedWindowLimiter({ ...opts.heavy, now: opts.now });
-  const gate = new ConcurrencyGate(opts.concurrency.global, opts.concurrency.perClient);
+  const gate = new ConcurrencyGate(opts.concurrency);
   const keyOf = (req: Request) => clientKey(req.ip ?? req.socket.remoteAddress);
 
   const generalMw: RequestHandler = (req, res, next) => {
@@ -205,18 +258,25 @@ export function createRateLimits(opts: RateLimitOptions): { general: RequestHand
       refuse(res, 429, "TOO_MANY_REQUESTS", r.retryAfterSec, `Too many render requests. Try again in ${r.retryAfterSec} s.`);
       return;
     }
-    const slot = gate.tryAcquire(key);
-    if ("refused" in slot) {
-      heavyBudget.refund(key);
-      refundGeneral();
-      if (slot.refused === "client") refuse(res, 429, "TOO_MANY_REQUESTS", 2, "Your previous render is still running. Try again in a moment.");
-      else refuse(res, 503, "SERVER_BUSY", 2, "The demo is busy rendering for other visitors. Try again in a few seconds.");
-      return;
-    }
-    // Released when the response finishes or the connection closes (including a client that gave up).
-    res.once("finish", slot.release);
-    res.once("close", slot.release);
-    next();
+    // Released when the response finishes or the connection closes (also a client that gave up while waiting).
+    const ac = new AbortController();
+    const onClose = () => ac.abort();
+    res.once("close", onClose);
+    gate.acquire(key, ac.signal).then((slot) => {
+      if ("refused" in slot) {
+        heavyBudget.refund(key);
+        refundGeneral();
+        if (slot.refused === "aborted") return;
+        if (slot.refused === "client") refuse(res, 429, "TOO_MANY_REQUESTS", 2, "Too many renders at once from you. Try again in a moment.");
+        else refuse(res, 503, "SERVER_BUSY", 2, "The demo is busy rendering for other visitors. Try again in a few seconds.");
+        return;
+      }
+      res.off("close", onClose);
+      if (res.destroyed || res.writableEnded) return slot.release();
+      res.once("finish", slot.release);
+      res.once("close", slot.release);
+      next();
+    }, next);
   };
 
   return { general: generalMw, heavy: heavyRoute };
