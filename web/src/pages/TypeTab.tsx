@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { api, SOCIAL_SCALE_KEYS, WEB_SCALE_KEYS, type ApiError, type TypeSystem } from "../api";
+import { api, SOCIAL_SCALE_KEYS, WEB_SCALE_KEYS, type ApiError, type Attribution, type TypeSystem } from "../api";
+import AnsweredBy from "../components/AnsweredBy";
 import ErrorBanner from "../components/ErrorBanner";
 import { BusyPanel } from "../components/loading";
 import { Button, Callout, Card, CardHeader, IconSparkles, Input, PageHeader, Skeleton } from "../components/ui";
@@ -47,6 +48,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState<"save" | "suggest" | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [notice, setNotice] = useState("");
+  const [answeredBy, setAnsweredBy] = useState<Attribution | null>(null);
   const [attempt, setAttempt] = useState(0);
   const report = useApiError();
   const toast = useToast();
@@ -86,6 +88,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
         scale: sys.scale,
       };
       adopt(await api.saveType(projectId, next));
+      setAnsweredBy(null);
       setNotice("Type system saved.");
       toast.success("Type system saved.");
     } catch (err) {
@@ -103,6 +106,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
     try {
       const r = await api.suggestType(projectId);
       adopt(r.typeSystem);
+      setAnsweredBy(r.answeredBy ?? null);
       const parts = ["AI pairing saved."];
       if (r.replacedSaved) parts.push("It replaced the type system you had saved before.");
       if (r.fallbacks.length) parts.push(`The model named a font outside the curated list for ${r.fallbacks.join(", ")}; a curated font was used instead.`);
@@ -146,6 +150,7 @@ export default function TypeTab({ projectId }: { projectId: string }) {
         }
         actions={
           <>
+            {answeredBy && <AnsweredBy provider={answeredBy.provider} model={answeredBy.model} />}
             <DemoNote />
             <Button onClick={suggest} disabled={busy !== null} loading={busy === "suggest"} loadingText="Asking the model…" icon={<IconSparkles className="size-4" />} {...lock}>
               Suggest with AI

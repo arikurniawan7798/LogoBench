@@ -7,6 +7,7 @@ import { useApiError } from "../components/toast";
 import ScoreList from "../components/ScoreList";
 import { DemoNote, useDemo, useDemoLock } from "../components/demo";
 import { href } from "../router";
+import AnsweredBy from "../components/AnsweredBy";
 
 const PERSONALITY_LABELS: Record<keyof Personality, string> = {
   presence: "Presence",
@@ -20,7 +21,7 @@ const PERSONALITY_LABELS: Record<keyof Personality, string> = {
 type State =
   | { status: "loading" }
   | { status: "empty" }
-  | { status: "ready"; result: ReviewResult; cached: boolean; createdAt?: string };
+  | { status: "ready"; result: ReviewResult; cached: boolean; createdAt?: string; provider?: string; model?: string };
 
 export default function ReviewTab({ projectId }: { projectId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -35,7 +36,13 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
     setState({ status: "loading" });
     setError(null);
     (takePrefetched<Awaited<ReturnType<typeof api.getReview>>>(`review:${projectId}`) ?? api.getReview(projectId)).then(
-      (r) => live && setState(r ? { status: "ready", result: r.result, cached: r.cached, createdAt: r.createdAt } : { status: "empty" }),
+      (r) =>
+        live &&
+        setState(
+          r
+            ? { status: "ready", result: r.result, cached: r.cached, createdAt: r.createdAt, provider: r.provider, model: r.model }
+            : { status: "empty" },
+        ),
       (e) => {
         if (!live) return;
         setState({ status: "empty" });
@@ -52,7 +59,7 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
     setError(null);
     try {
       const r = await api.runReview(projectId, { force });
-      setState({ status: "ready", result: r.result, cached: r.cached });
+      setState({ status: "ready", result: r.result, cached: r.cached, provider: r.provider, model: r.model });
     } catch (e) {
       setError(report(e));
     } finally {
@@ -87,7 +94,7 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
           </p>
           {!locked && (
             <p className="mt-2 text-[0.8125rem] text-fg-subtle">
-              Needs an AI provider: a Gemini key on the server or a local Ollama model (<a href={href.settings()}>Settings</a>).
+              Needs an AI provider: a Gemini key, another free provider or a local Ollama model (<a href={href.settings()}>Settings</a>).
               Colors, mockups and exports work without one.
             </p>
           )}
@@ -109,6 +116,7 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
                     cached
                   </Badge>
                 )}
+                <AnsweredBy provider={state.provider} model={state.model} />
                 {state.createdAt && <span className="text-xs text-fg-muted">Reviewed {formatDate(state.createdAt)}</span>}
                 <DemoNote />
                 <Button onClick={() => run(true)} loading={running} loadingText="Reviewing…" icon={<IconRefresh className="size-4" />} {...lock}>
