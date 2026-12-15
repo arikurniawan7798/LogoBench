@@ -177,7 +177,7 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
   one is set), and redacted from provider error messages.
 - **Accessibility**: WAI-ARIA tabs with arrow/Home/End keys, a dialog that manages focus, labelled regions and live
   status messages, contrast ratings in the Colors tab, and `prefers-reduced-motion` support.
-- **Tests**: 503 (425 server, 78 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
+- **Tests**: 506 (428 server, 78 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
   downloads both zips over the real HTTP stack with a fake provider and a fake font server, so the suite needs no network.
 - **A Windows test-runner crash, worked around**: on the Windows development machine (Node 24), a process opening many
   loopback TCP connections occasionally died with a native fast-fail (exit code `0xC0000409`, no JS error), roughly once
