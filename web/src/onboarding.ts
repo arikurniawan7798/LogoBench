@@ -32,7 +32,7 @@ export function dismissTour(): void {
  * Which onboarding cards the Logos page shows.
  * - welcome: a local first run (no logos yet), with the key status as its first step;
  * - keyWarning: local, logos exist, but the AI provider has no key (saved results stay viewable);
- * - tour: the read-only demo, until dismissed.
+ * - tour: the read-only demo (while loading too, unless the demo has no logos), until dismissed.
  * Nothing while the server's mode is unknown.
  */
 export function homeCards(o: { demo: boolean; locked: boolean; projectCount: number; key: KeyStatus; tourDismissed: boolean }): {
@@ -40,7 +40,8 @@ export function homeCards(o: { demo: boolean; locked: boolean; projectCount: num
   keyWarning: boolean;
   tour: boolean;
 } {
-  if (o.demo) return { welcome: false, keyWarning: false, tour: !o.tourDismissed && o.projectCount > 0 };
+  // projectCount -1 = still loading: the demo guide shows from the first paint, so nothing below it moves.
+  if (o.demo) return { welcome: false, keyWarning: false, tour: !o.tourDismissed && o.projectCount !== 0 };
   if (o.locked) return { welcome: false, keyWarning: false, tour: false };
   const welcome = o.projectCount === 0;
   return { welcome, keyWarning: !welcome && o.key === "missing", tour: false };

@@ -136,9 +136,10 @@ export default function Home() {
 
       <ErrorBanner error={error} onDismiss={() => setError(null)} />
 
-      {loaded && cards.tour && projects.length > 0 && (
+      {/* Shown from the first paint in the demo (links fill in when the list arrives), so nothing below it moves. */}
+      {cards.tour && !loadFailed && (
         <DemoTour
-          first={projects[0]}
+          first={projects?.[0] ?? null}
           onDismiss={() => {
             dismissTour();
             setHideTour(true);
@@ -408,7 +409,7 @@ const TOUR = [
 ] as const;
 
 /** The read-only demo: what to click, linked straight into the newest sample logo. Dismissible (remembered). */
-function DemoTour({ first, onDismiss }: { first: Project; onDismiss: () => void }) {
+function DemoTour({ first, onDismiss }: { first: Project | null; onDismiss: () => void }) {
   const id = useId();
   return (
     <Card as="section" aria-labelledby={id} className="relative overflow-hidden">
@@ -422,7 +423,7 @@ function DemoTour({ first, onDismiss }: { first: Project; onDismiss: () => void 
             How to explore this demo
           </h2>
           <p className="mt-0.5 text-sm text-fg-muted">
-            Open any sample logo below, or jump straight into <span className="font-medium text-fg">{first.name}</span>:
+            Open any sample logo below, or jump straight into the newest one:
           </p>
         </div>
         <button
@@ -445,7 +446,7 @@ function DemoTour({ first, onDismiss }: { first: Project; onDismiss: () => void 
               {i + 1}
             </span>
             <span className="min-w-0 leading-5">
-              <a href={href.project(first.id, t.tab)}>{t.label}</a>
+              {first ? <a href={href.project(first.id, t.tab)}>{t.label}</a> : <span className="font-medium text-fg">{t.label}</span>}
               <span className="text-fg-muted">: {t.note}</span>
             </span>
           </li>

@@ -192,3 +192,11 @@ describe("Home filter", () => {
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 });
+
+describe("homeCards while loading", () => {
+  it("the demo guide is already shown while the list loads (no layout shift), but not for an empty demo", () => {
+    const demo = { demo: true, locked: true, key: "unknown" as const, tourDismissed: false };
+    expect(homeCards({ ...demo, projectCount: -1 }).tour).toBe(true);
+    expect(homeCards({ ...demo, projectCount: 0 }).tour).toBe(false);
+  });
+});

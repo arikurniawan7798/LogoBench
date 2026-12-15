@@ -382,7 +382,12 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
         <ConnectionBanner />
         <DemoBanner />
 
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
+        {/* At least a screen tall, so the footer starts below the fold and never jumps while a page loads (CLS). */}
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto min-h-[calc(100dvh-3.5rem)] w-full max-w-6xl flex-1 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8"
+        >
           {children}
         </main>
 
