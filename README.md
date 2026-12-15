@@ -34,7 +34,8 @@ code. All brands in the screenshots are invented demo data from `npm run seed:de
   works offline.
 - **History**: projects keep every uploaded version; rename a project at any time (mockups and exports use the name);
   reviews and compares are stored.
-- **Light, Dark and Auto** themes.
+- **Light, Dark and Auto** themes, keyboard shortcuts (press `?`), and a first-run guide that checks whether an AI key
+  is configured.
 
 ## Live demo / host your own
 
@@ -90,6 +91,39 @@ identity zip downloads its fonts from Google Fonts when it is built.
 
 For development, `npm run dev` starts the API with reload plus the Vite dev server on http://localhost:5173 (which proxies
 `/api` to port 3001).
+
+## Keyboard shortcuts
+
+Press `?` anywhere for the list. Shortcuts only navigate, move focus or switch the theme, so they are safe in the
+read-only demo. They are ignored while you type in a field and whenever Ctrl, Cmd or Alt is held, and the single-key
+shortcuts can be turned off in the help dialog.
+
+| Keys | Action |
+|---|---|
+| `?` | Show the shortcuts |
+| `g` then `h` / `c` / `f` / `t` / `s` | Go to Logos, Compare, Forms, Tools or Settings |
+| `1` … `7` | On a logo: open Review, Advanced, Colors, Type, Mockups, Export or Identity |
+| `/` | Filter the logo list (shown from 6 logos) |
+| `t` | Cycle the theme: Light, Dark, Auto |
+| `Esc` | Close a dialog or the menu |
+
+## Performance and accessibility
+
+Measured on 2026-12-15 against the production build in demo mode (`DEMO_MODE=1`, seeded data), Lighthouse 13.6
+(headless Chromium, median of 3 runs, default mobile and desktop presets):
+
+| Page (demo mode) | Performance mobile | Performance desktop | Accessibility | Best practices | SEO |
+|---|---|---|---|---|---|
+| Logos (home) | 100 | 100 | 100 | 100 | 100 |
+| Logo: Review | 92 | 100 | 100 | 100 | 100 |
+| Logo: Mockups | 89 | 100 | 100 | 100 | 100 |
+| Logo: Colors | 89 | 100 | 97 (see below) | 100 | 100 |
+
+The Colors tab keeps one known axe `color-contrast` finding on purpose: its "In use" preview shows *your* palette as it
+is (here a dark indigo link on a dark neutral) and states the contrast ratio and AA verdict next to it. Everything else
+passes axe-core with no violations on every page, in light and dark, at desktop and 390 px widths, in demo and local
+mode. The main bundle is 214 kB (68 kB gzipped; served brotli-compressed, about 60 kB) (pages and project tabs are code-split); hashed assets are served with a one-year
+immutable cache.
 
 ## Tech stack
 
@@ -176,9 +210,14 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
   outside `DATA_DIR`; ids are validated; uploads are sniffed by magic bytes, not by extension.
 - **Secrets**: the Gemini key is sent in a request header, never returned to the browser (Settings only reports whether
   one is set), and redacted from provider error messages.
-- **Accessibility**: WAI-ARIA tabs with arrow/Home/End keys, a dialog that manages focus, labelled regions and live
-  status messages, contrast ratings in the Colors tab, and `prefers-reduced-motion` support.
-- **Tests**: 511 (431 server, 80 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
+- **Accessibility**: WAI-ARIA tabs with arrow/Home/End keys, dialogs that manage and return focus, focus moved to the
+  new page's heading (and its title announced) after navigation, labelled regions and live status messages, contrast
+  ratings in the Colors tab, 44 px touch targets on touch screens, `prefers-reduced-motion` support, and an axe-core
+  scan of every page in both themes (see [Performance and accessibility](#performance-and-accessibility)).
+- **Resilience**: pages and tabs are code-split and load behind skeletons shaped like the content; a route-level error
+  boundary shows a friendly fallback instead of a blank page; when the server stops answering, one banner says so and
+  retries on its own instead of a toast per failed request.
+- **Tests**: 548 (432 server, 116 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
   downloads both zips over the real HTTP stack with a fake provider and a fake font server, so the suite needs no network.
 - **A Windows test-runner crash, worked around**: on the Windows development machine (Node 24), a process opening many
   loopback TCP connections occasionally died with a native fast-fail (exit code `0xC0000409`, no JS error), roughly once
