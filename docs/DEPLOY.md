@@ -94,6 +94,9 @@ The container listens on `0.0.0.0:8080` inside, runs as the unprivileged `node` 
 without `ALLOWED_HOSTS` because they are loopback names on the server's port. To use another port:
 `docker run --rm -e PORT=9000 -p 9000:9000 logobench-demo`.
 
+CI builds this image (without pushing it anywhere) on every push and pull request, in the `docker-build` job of
+`.github/workflows/ci.yml`; GitHub Actions minutes are free for public repositories.
+
 Without Docker, the same demo runs from a checkout (Node 20.19 or newer):
 
 ```sh
