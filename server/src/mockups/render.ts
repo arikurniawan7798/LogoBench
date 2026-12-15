@@ -1,7 +1,6 @@
-import sharp from "sharp";
 import { HEX_RE, hexToRgb } from "../colors/convert.js";
 import { defaultPalette, type BrandPalette } from "../colors/roles.js";
-import { rasterizeToPng } from "../image/raster.js";
+import { decodeImage, rasterizeToPng } from "../image/raster.js";
 import { PROJECT_NAME_MAX } from "../projects.js";
 import { CLASH_MAX, colorClashShare, prepareLogo } from "./logo.js";
 import { loadFonts, type TypeSystem } from "../type/pairings.js";
@@ -118,7 +117,7 @@ export function buildMockupSvg(kind: MockupKind, scene: Scene): string {
 export async function renderMockup(kind: MockupKind, input: MockupInput): Promise<Buffer> {
   const scene = await prepareScene(input);
   const { width, height } = MOCKUP_SPECS[kind];
-  return sharp(Buffer.from(buildMockupSvg(kind, scene), "utf8"), { limitInputPixels: 50_000_000 })
+  return decodeImage(Buffer.from(buildMockupSvg(kind, scene), "utf8"))
     .resize(width, height)
     .png()
     .toBuffer();

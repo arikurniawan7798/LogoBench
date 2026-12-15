@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+<defs>
+<g id="l0"><rect width="1" height="1" fill="#123"/></g>
+<g id="l1"><use href="#l0" x="0"/><use href="#l0" x="1"/><use href="#l0" x="2"/><use href="#l0" x="3"/></g>
+<g id="l2"><use href="#l1" x="0"/><use href="#l1" x="1"/><use href="#l1" x="2"/><use href="#l1" x="3"/></g>
+<g id="l3"><use href="#l2" x="0"/><use href="#l2" x="1"/><use href="#l2" x="2"/><use href="#l2" x="3"/></g>
+<g id="l4"><use href="#l3" x="0"/><use href="#l3" x="1"/><use href="#l3" x="2"/><use href="#l3" x="3"/></g>
+<g id="l5"><use href="#l4" x="0"/><use href="#l4" x="1"/><use href="#l4" x="2"/><use href="#l4" x="3"/></g>
+<g id="l6"><use href="#l5" x="0"/><use href="#l5" x="1"/><use href="#l5" x="2"/><use href="#l5" x="3"/></g>
+<g id="l7"><use href="#l6" x="0"/><use href="#l6" x="1"/><use href="#l6" x="2"/><use href="#l6" x="3"/></g>
+<g id="l8"><use href="#l7" x="0"/><use href="#l7" x="1"/><use href="#l7" x="2"/><use href="#l7" x="3"/></g>
+<g id="l9"><use href="#l8" x="0"/><use href="#l8" x="1"/><use href="#l8" x="2"/><use href="#l8" x="3"/></g>
+<g id="l10"><use href="#l9" x="0"/><use href="#l9" x="1"/><use href="#l9" x="2"/><use href="#l9" x="3"/></g>
+<g id="l11"><use href="#l10" x="0"/><use href="#l10" x="1"/><use href="#l10" x="2"/><use href="#l10" x="3"/></g>
+<g id="l12"><use href="#l11" x="0"/><use href="#l11" x="1"/><use href="#l11" x="2"/><use href="#l11" x="3"/></g>
+<g id="l13"><use href="#l12" x="0"/><use href="#l12" x="1"/><use href="#l12" x="2"/><use href="#l12" x="3"/></g>
+<g id="l14"><use href="#l13" x="0"/><use href="#l13" x="1"/><use href="#l13" x="2"/><use href="#l13" x="3"/></g>
+</defs>
+<use href="#l14"/>
+</svg>

@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { HttpError } from "../errors.js";
-import { rasterizeToPng } from "../image/raster.js";
+import { decodeImage, rasterizeToPng } from "../image/raster.js";
 import { colorDistance, rgbToHex, type RGB } from "./convert.js";
 
 /** Clusters below this share of visible pixels (anti-aliasing slivers) are folded into their nearest kept cluster. */
@@ -8,7 +8,6 @@ export const MIN_SHARE = 0.01;
 const SIZE = 128;
 const MIN_ALPHA = 16;
 const MERGE_DISTANCE = 60;
-const MAX_INPUT_PIXELS = 50_000_000;
 
 type Cluster = { count: number; mean: RGB };
 
@@ -20,7 +19,7 @@ export async function extractPalette(bytes: Buffer, mime: string, n = 6): Promis
     const src =
       mime === "image/svg+xml" || mime === "image/webp"
         ? sharp(await rasterizeToPng(bytes, mime, { maxSize: SIZE }))
-        : sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
+        : decodeImage(bytes).rotate();
     raw = await src.resize({ width: SIZE, height: SIZE, fit: "inside", withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   } catch (e) {
     if (e instanceof HttpError) throw e;

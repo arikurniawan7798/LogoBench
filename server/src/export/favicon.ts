@@ -1,5 +1,5 @@
-import sharp from "sharp";
 import { HttpError } from "../errors.js";
+import { decodeImage } from "../image/raster.js";
 
 export const FAVICON_FILES = [
   { name: "favicon-16x16.png", size: 16 },
@@ -10,12 +10,11 @@ export const FAVICON_FILES = [
   { name: "android-chrome-512x512.png", size: 512 },
 ] as const;
 const ICO_SIZES = [16, 32, 48];
-const MAX_INPUT_PIXELS = 50_000_000;
 
 /** Square, contain-fit render on a transparent background (aspect ratio preserved). */
 export async function squarePng(bytes: Buffer, mime: string, size: number): Promise<Buffer> {
   try {
-    return await sharp(bytes, { density: mime === "image/svg+xml" ? 384 : undefined, limitInputPixels: MAX_INPUT_PIXELS })
+    return await decodeImage(bytes, { density: mime === "image/svg+xml" ? 384 : undefined })
       .resize({ width: size, height: size, fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .ensureAlpha()
       .png()

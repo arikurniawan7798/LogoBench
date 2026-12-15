@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { HttpError } from "../errors.js";
 import { HEX_RE } from "../colors/convert.js";
+import { decodeImage } from "../image/raster.js";
 
 export const MIN_DIM = 16;
 export const MAX_DIM = 8192;
@@ -20,7 +21,7 @@ export async function makeBackground(opts: BackgroundOpts): Promise<Buffer> {
     let img = sharp({ create: { width, height, channels: 3, background: rgb } });
     if (logo) {
       const box = Math.max(1, Math.floor(Math.min(width, height) * LOGO_SHARE));
-      const mark = await sharp(logo.bytes, { density: logo.mime === "image/svg+xml" ? 384 : undefined, limitInputPixels: 50_000_000 })
+      const mark = await decodeImage(logo.bytes, { density: logo.mime === "image/svg+xml" ? 384 : undefined })
         .resize({ width: box, height: box, fit: "inside" })
         .png()
         .toBuffer();

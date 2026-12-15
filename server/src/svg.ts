@@ -199,6 +199,103 @@ function stripDoctype(svg: string): string {
   return svg.slice(0, start) + rest;
 }
 
+/**
+ * Complexity caps, checked on the sanitized tree before anything renders it. A tiny SVG can still be very expensive for
+ * the renderer (librsvg): 14 nested groups of 4 <use> each is 1.7 KB but 4^14 shapes, and kept a worker busy for ~15 s.
+ * Ordinary logos are far below these numbers.
+ */
+export const SVG_LIMITS = {
+  /** Elements in the document. */
+  maxElements: 5_000,
+  /** <use> elements in the document. */
+  maxUse: 50,
+  /** Elements after expanding every same-document reference (<use href>, url(#...)), counted with repetition. */
+  maxExpanded: 20_000,
+  /** Length of a chain of references (a <use> pointing at a group with a <use> pointing at ...). */
+  maxRefDepth: 8,
+} as const;
+
+/** Thrown when an SVG is too complex to render safely. Message is client-safe. */
+export class SvgLimitError extends Error {
+  constructor(detail: string) {
+    super(`This SVG is too complex to process (${detail}). Simplify it (expand or remove repeated <use> copies) and upload again.`);
+    this.name = "SvgLimitError";
+  }
+}
+
+const REF_URL_RE = /url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/g;
+
+/** Same-document references of one element: href/xlink:href="#id" and url(#id) in any attribute (style included). */
+function refsOf(attrs: Record<string, string> | undefined): string[] {
+  if (!attrs) return [];
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(attrs)) {
+    const name = k.slice(ATTR.length).toLowerCase().replace(/^.*:/, "");
+    const val = String(v);
+    if (HREF_LOCAL_NAMES.has(name)) {
+      const m = /^\s*#(.+?)\s*$/.exec(val);
+      if (m) out.push(m[1]!);
+    }
+    for (const m of val.matchAll(REF_URL_RE)) out.push(m[1]!);
+  }
+  return out;
+}
+
+/** Enforces SVG_LIMITS on a (sanitized) preserveOrder tree. Throws SvgLimitError. */
+function checkComplexity(roots: Node[]): void {
+  type El = { tag: string; attrs?: Record<string, string>; children: El[] };
+  const byId = new Map<string, El>();
+  let elements = 0;
+  let uses = 0;
+  const toEl = (nodes: Node[]): El[] => {
+    const out: El[] = [];
+    for (const node of nodes) {
+      const key = Object.keys(node).find((k) => k !== ":@")!;
+      if (key.startsWith("#")) continue;
+      const tag = key.toLowerCase().replace(/^.*:/, "");
+      if (++elements > SVG_LIMITS.maxElements) throw new SvgLimitError(`more than ${SVG_LIMITS.maxElements} elements`);
+      if (tag === "use" && ++uses > SVG_LIMITS.maxUse) throw new SvgLimitError(`more than ${SVG_LIMITS.maxUse} <use> elements`);
+      const el: El = { tag, attrs: node[":@"], children: toEl(node[key] as Node[]) };
+      const id = el.attrs?.[`${ATTR}id`];
+      if (id !== undefined && !byId.has(String(id))) byId.set(String(id), el);
+      out.push(el);
+    }
+    return out;
+  };
+  const tree = toEl(roots);
+
+  // Expanded cost with memoization; `depth` is the length of the reference chain that led here.
+  const memo = new Map<El, { cost: number; depth: number }>();
+  const active = new Set<El>();
+  const visit = (el: El): { cost: number; depth: number } => {
+    const hit = memo.get(el);
+    if (hit) return hit;
+    if (active.has(el)) throw new SvgLimitError("circular references");
+    active.add(el);
+    let cost = 1;
+    let depth = 0;
+    for (const c of el.children) {
+      const r = visit(c);
+      cost += r.cost;
+      depth = Math.max(depth, r.depth);
+    }
+    for (const ref of refsOf(el.attrs)) {
+      const target = byId.get(ref);
+      if (!target) continue;
+      const r = visit(target);
+      cost += r.cost;
+      depth = Math.max(depth, r.depth + 1);
+    }
+    if (depth > SVG_LIMITS.maxRefDepth) throw new SvgLimitError(`references nested deeper than ${SVG_LIMITS.maxRefDepth} levels`);
+    if (cost > SVG_LIMITS.maxExpanded) throw new SvgLimitError(`over ${SVG_LIMITS.maxExpanded} shapes once repeated copies are expanded`);
+    active.delete(el);
+    const result = { cost, depth };
+    memo.set(el, result);
+    return result;
+  };
+  for (const el of tree) visit(el);
+}
+
 /** Sanitizes an SVG document; throws if it is not a parseable SVG (SvgDtdError for a DOCTYPE we refuse). */
 export function sanitizeSvg(svg: string): string {
   const input = stripDoctype(svg.replace(/^﻿/, ""));
@@ -208,5 +305,6 @@ export function sanitizeSvg(svg: string): string {
   if (roots.length !== 1 || Object.keys(roots[0])[0].toLowerCase().replace(/^.*:/, "") !== "svg") {
     throw new Error("Not an SVG document");
   }
+  checkComplexity(roots);
   return builder.build(roots) as string;
 }

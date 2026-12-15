@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { AppContext } from "./context.js";
-import { sanitizeSvg, scanProlog, SvgDtdError } from "./svg.js";
+import { sanitizeSvg, scanProlog, SvgDtdError, SvgLimitError } from "./svg.js";
 
 export type ProjectVersion = {
   id: string;
@@ -91,7 +91,7 @@ export function prepareImage(buffer: Buffer): { mime: string; bytes: Buffer } {
     try {
       bytes = Buffer.from(sanitizeSvg(buffer.toString("utf8")), "utf8");
     } catch (e) {
-      throw new UnsupportedMediaError(e instanceof SvgDtdError ? e.message : "Invalid SVG");
+      throw new UnsupportedMediaError(e instanceof SvgDtdError || e instanceof SvgLimitError ? e.message : "Invalid SVG");
     }
   }
   return { mime, bytes };
