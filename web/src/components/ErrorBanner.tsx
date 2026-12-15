@@ -1,6 +1,7 @@
 import type { ApiError } from "../api";
 import { ErrorDetails } from "./errorCopy";
 import { useToastsEnabled } from "./toast";
+import { useServerReachable } from "../connection";
 import { IconAlert, IconX } from "./ui/icons";
 
 /**
@@ -10,7 +11,9 @@ import { IconAlert, IconX } from "./ui/icons";
  */
 export default function ErrorBanner({ error, onDismiss }: { error: ApiError | null; onDismiss: () => void }) {
   const toasts = useToastsEnabled();
-  if (!error) return null;
+  const reachable = useServerReachable();
+  // While the server is unreachable the app-wide connection banner says so once; no repeat on every page.
+  if (!error || (error.code === "OFFLINE" && !reachable)) return null;
   return (
     <div
       className="flex animate-fade-in items-start gap-3 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm"
@@ -22,7 +25,7 @@ export default function ErrorBanner({ error, onDismiss }: { error: ApiError | nu
       </div>
       <button
         type="button"
-        className="-mr-1.5 -mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-danger/10 hover:text-fg"
+        className="-mr-1.5 -mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-danger/10 hover:text-fg pointer-coarse:size-11"
         onClick={onDismiss}
         aria-label="Dismiss error"
       >

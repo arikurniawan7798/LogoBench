@@ -6,6 +6,7 @@
  *  - other errors: { error: "message" }                           (404, 415, 413, 422, 400, 500)
  * Both are normalized to ApiError so the UI shows one banner type.
  */
+import { markOffline, markOnline } from "./connection";
 
 export const DIMENSIONS = ["readability", "originality", "balance", "scalability", "misinterpretation"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
@@ -263,28 +264,31 @@ async function track<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** fetch that records whether the server answered (see connection.ts); no answer at all becomes an OFFLINE error. */
+async function reach(path: string, init?: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    markOffline();
+    throw new ApiRequestError({ code: "OFFLINE", message: "Could not reach the LogoBench server. Is it running?" });
+  }
+  markOnline();
+  return res;
+}
+
 const request = <T,>(path: string, init?: RequestInit): Promise<T> => track(() => requestUntracked<T>(path, init));
 const requestVoid = (path: string, init?: RequestInit): Promise<void> => track(() => requestVoidUntracked(path, init));
 const requestBlob = (path: string, init?: RequestInit): Promise<Blob> => track(() => requestBlobUntracked(path, init));
 
 async function requestUntracked<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(path, init);
-  } catch {
-    throw new ApiRequestError({ code: "OFFLINE", message: "Could not reach the LogoBench server. Is it running?" });
-  }
+  const res = await reach(path, init);
   if (!res.ok) throw await errorFrom(res);
   return (await res.json()) as T;
 }
 
 async function requestVoidUntracked(path: string, init?: RequestInit): Promise<void> {
-  let res: Response;
-  try {
-    res = await fetch(path, init);
-  } catch {
-    throw new ApiRequestError({ code: "OFFLINE", message: "Could not reach the LogoBench server. Is it running?" });
-  }
+  const res = await reach(path, init);
   if (!res.ok) throw await errorFrom(res);
 }
 
@@ -402,12 +406,7 @@ export const api = {
 };
 
 async function requestBlobUntracked(path: string, init?: RequestInit): Promise<Blob> {
-  let res: Response;
-  try {
-    res = await fetch(path, init);
-  } catch {
-    throw new ApiRequestError({ code: "OFFLINE", message: "Could not reach the LogoBench server. Is it running?" });
-  }
+  const res = await reach(path, init);
   if (!res.ok) throw await errorFrom(res);
   return res.blob();
 }
@@ -469,8 +468,10 @@ async function streamCreateIdentityUntracked(id: string, onEvent: (e: StepEvent)
   let res: Response;
   try {
     res = await fetch(`/api/projects/${enc(id)}/create-identity`, { method: "POST", signal });
+    markOnline();
   } catch (e) {
     if (signal?.aborted) throw e;
+    markOffline();
     throw new ApiRequestError({ code: "OFFLINE", message: "Could not reach the LogoBench server. Is it running?" });
   }
   if (!res.ok) throw await errorFrom(res);

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toApiError, type ApiError } from "../api";
 import { ErrorDetails, titleFor } from "./errorCopy";
+import { serverReachable } from "../connection";
 import { cn } from "./ui/cn";
 import { IconAlert, IconCheck, IconInfo, IconX } from "./ui/icons";
 
@@ -77,7 +78,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     () => ({
       notify,
       dismiss,
-      error: (e, opts) => notify({ kind: "error", title: opts?.title ?? titleFor(e.code), message: e.message, error: e }),
+      error: (e, opts) => {
+        // The connection banner already says the server is unreachable; one notice, not a toast per failed request.
+        if (e.code === "OFFLINE" && !serverReachable()) return;
+        notify({ kind: "error", title: opts?.title ?? titleFor(e.code), message: e.message, error: e });
+      },
       success: (title, message) => notify({ kind: "success", title, message }),
     }),
     [notify, dismiss],
@@ -87,7 +92,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
-        className="pointer-events-none fixed inset-x-3 bottom-3 z-[70] flex flex-col items-stretch gap-2 sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[24rem]"
+        className="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[70] flex flex-col items-stretch gap-2 sm:inset-x-auto sm:right-[max(1.25rem,env(safe-area-inset-right))] sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))] sm:w-[24rem]"
         role="region"
         aria-label="Notifications"
         aria-live="polite"
@@ -159,7 +164,7 @@ function ToastItem({ toast, onClose }: { toast: Toast; onClose: (id: number) => 
       </div>
       <button
         type="button"
-        className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-accent-soft hover:text-accent-text"
+        className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-accent-soft hover:text-accent-text pointer-coarse:size-10"
         onClick={() => onClose(toast.id)}
         aria-label="Dismiss notification"
       >
