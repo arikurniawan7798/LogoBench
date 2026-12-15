@@ -9,7 +9,8 @@ import {
 import { cn } from "./cn";
 
 export const controlClasses =
-  "block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 text-sm text-fg shadow-xs " +
+  // 16px text below sm: iOS Safari zooms the page into any field with smaller text.
+  "block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 text-base text-fg shadow-xs sm:text-sm " +
   "placeholder:text-fg-subtle transition-[border-color,box-shadow] duration-150 " +
   "hover:border-fg-subtle/60 focus:border-accent focus:outline-none focus-visible:outline-none focus:ring-3 focus:ring-ring/30 " +
   "disabled:cursor-not-allowed disabled:bg-subtle disabled:opacity-70 " +
@@ -98,7 +99,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         aria-invalid={error ? true : ariaInvalid}
         aria-describedby={f.describedBy}
         {...rest}
-        className={cn(controlClasses, "h-10", className)}
+        className={cn(controlClasses, "h-10 pointer-coarse:h-11", className)}
       />
     </Wrapper>
   );
@@ -127,7 +128,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
 
 type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & FieldBits;
 
-export const selectClasses = cn(controlClasses, "select-chevron h-10 cursor-pointer appearance-none pr-9");
+export const selectClasses = cn(controlClasses, "select-chevron h-10 cursor-pointer appearance-none pr-9 pointer-coarse:h-11");
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
   { id, label, hint, error, hideLabel, describedBy, wrapperClassName, className, children, "aria-invalid": ariaInvalid, ...rest },

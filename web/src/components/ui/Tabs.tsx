@@ -1,5 +1,6 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "./cn";
+import { IconChevronRight } from "./icons";
 
 export type TabItem = { id: string; label: string };
 
@@ -7,6 +8,9 @@ export type TabItem = { id: string; label: string };
  * WAI-ARIA tablist with automatic activation: Left/Right arrows (wrapping), Home and End move to and select a tab;
  * only the active tab is in the tab order. `idPrefix` builds the tab ids (`${idPrefix}-${id}`), and each tab controls
  * the panel `${panelPrefix}-${id}`.
+ *
+ * When the tabs do not fit (phones), the row scrolls sideways: the clipped edge fades out and shows a chevron that
+ * scrolls further (pointer users; keyboard users move with the arrows), and the active tab is kept in view.
  */
 export function Tabs({
   items,
@@ -26,6 +30,36 @@ export function Tabs({
   className?: string;
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const scroller = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  const measure = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    measure();
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  // Keep the active tab visible (e.g. after a digit shortcut or a deep link to the last tab).
+  useEffect(() => {
+    refs.current[active]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    measure();
+  }, [active, measure]);
+
+  const nudge = (dir: 1 | -1) => {
+    const el = scroller.current;
+    if (el) el.scrollBy?.({ left: dir * el.clientWidth * 0.6 });
+  };
 
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     const i = items.findIndex((t) => t.id === active);
@@ -42,11 +76,14 @@ export function Tabs({
   }
 
   return (
+    <div className={cn("relative", className)}>
     <div
+      ref={scroller}
       role="tablist"
       aria-label={label}
       onKeyDown={onKey}
-      className={cn("flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", className)}
+      onScroll={measure}
+      className="flex gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {items.map((t) => {
         const selected = t.id === active;
@@ -75,6 +112,30 @@ export function Tabs({
         );
       })}
     </div>
+      {edges.left && <EdgeButton side="left" onClick={() => nudge(-1)} />}
+      {edges.right && <EdgeButton side="right" onClick={() => nudge(1)} />}
+    </div>
+  );
+}
+
+/** Fade plus chevron over a clipped edge of the tab row. Mouse/touch only: keyboard users move with the arrow keys. */
+function EdgeButton({ side, onClick }: { side: "left" | "right"; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-hidden="true"
+      onClick={onClick}
+      data-edge={side}
+      className={cn(
+        "absolute inset-y-0 z-10 flex w-11 items-center text-fg-muted hover:text-fg",
+        side === "left"
+          ? "left-0 justify-start bg-linear-to-r from-canvas from-45% to-transparent pl-0.5"
+          : "right-0 justify-end bg-linear-to-l from-canvas from-45% to-transparent pr-0.5",
+      )}
+    >
+      <IconChevronRight className={cn("size-4", side === "left" && "rotate-180")} />
+    </button>
   );
 }
 

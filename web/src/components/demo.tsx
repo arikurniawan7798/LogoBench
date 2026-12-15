@@ -131,7 +131,7 @@ export function DemoBanner() {
         </p>
         <button
           type="button"
-          className="-my-1 -mr-1.5 grid size-7 shrink-0 place-items-center rounded-md text-fg-muted hover:bg-info/10 hover:text-fg"
+          className="-my-1 -mr-1.5 grid size-7 shrink-0 place-items-center rounded-md text-fg-muted hover:bg-info/10 hover:text-fg pointer-coarse:-my-2.5 pointer-coarse:size-11"
           aria-label="Dismiss demo notice"
           onClick={() => {
             try {

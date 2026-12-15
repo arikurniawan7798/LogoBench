@@ -167,3 +167,32 @@ describe("AppShell", () => {
     expect(menu).toHaveFocus();
   });
 });
+
+describe("Tabs scroll affordance", () => {
+  const many = ["Review", "Advanced", "Colors", "Type", "Mockups", "Export", "Identity"].map((label) => ({ id: label.toLowerCase(), label }));
+
+  it("shows an edge fade with a chevron on the side that is clipped, and hides it at the end", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    render(<Tabs items={many} active="review" onSelect={() => {}} label="Sections" />);
+    const list = screen.getByRole("tablist");
+    let left = 0;
+    Object.defineProperty(list, "clientWidth", { configurable: true, get: () => 300 });
+    Object.defineProperty(list, "scrollWidth", { configurable: true, get: () => 600 });
+    Object.defineProperty(list, "scrollLeft", { configurable: true, get: () => left });
+    list.scrollBy = vi.fn() as unknown as typeof list.scrollBy;
+
+    fireEvent.scroll(list);
+    const right = document.querySelector('[data-edge="right"]') as HTMLButtonElement;
+    expect(right).toBeInTheDocument();
+    expect(right).toHaveAttribute("aria-hidden", "true");
+    expect(right).toHaveAttribute("tabindex", "-1");
+    expect(document.querySelector('[data-edge="left"]')).toBeNull();
+    fireEvent.click(right);
+    expect(list.scrollBy).toHaveBeenCalledWith({ left: 180 });
+
+    left = 300;
+    fireEvent.scroll(list);
+    expect(document.querySelector('[data-edge="right"]')).toBeNull();
+    expect(document.querySelector('[data-edge="left"]')).toBeInTheDocument();
+  });
+});

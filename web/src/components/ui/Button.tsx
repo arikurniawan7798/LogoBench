@@ -23,8 +23,9 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-[0.8125rem]",
-  md: "h-10 px-4 text-sm",
+  // Taller on touch screens: primary (md) controls reach the 44 px touch target, small ones 40 px.
+  sm: "h-8 px-3 text-[0.8125rem] pointer-coarse:h-10",
+  md: "h-10 px-4 text-sm pointer-coarse:h-11",
 };
 
 /** Classes for anything that should look like a button (links, file-input labels). */
