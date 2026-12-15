@@ -6,6 +6,7 @@ import { NotFoundError, type ProjectVersion } from "../projects.js";
 import { DIMENSIONS, reviewSchema, type ReviewResult } from "../review/schema.js";
 import { REVIEW_RULES, fenceBrief, shapeLine } from "../review/prompts.js";
 import { MAX_BRIEF_CHARS } from "../review/review.js";
+import { attributionOf, type Attribution } from "../ai/provider.js";
 
 // v2: exact JSON shape in the system prompt (and as a JSON Schema); no personality/summary request it cannot return.
 export const COMPARE_PROMPT_VERSION = "compare-v2";
@@ -27,6 +28,8 @@ export type Compare = {
     totals: Record<string, number>;
     promptVersion: string;
   };
+  /** Who answered (absent on compares stored before attribution existed). */
+  answeredBy?: Attribution;
 };
 export type CompareSummary = { id: string; createdAt: string; projectIds: string[]; winnerProjectId: string };
 
@@ -145,6 +148,7 @@ async function run(
       totals,
       promptVersion: COMPARE_PROMPT_VERSION,
     },
+    answeredBy: attributionOf(provider),
   };
   await ctx.store.writeJson(path(compare.id), compare);
   return compare;
@@ -161,6 +165,7 @@ const storedSchema = z.object({
     notes: z.array(z.string()),
     totals: z.record(z.string(), z.number()),
   }).passthrough(),
+  answeredBy: z.object({ provider: z.string().max(200), model: z.string().max(200) }).optional().catch(undefined),
 });
 
 /** Read + validate one stored compare; null when missing, corrupt or wrong-shaped (never throws on bad content). */

@@ -81,7 +81,8 @@ export async function seedDemo(opts: SeedOptions): Promise<SeedResult> {
   const log = opts.log ?? (() => {});
   await prepareTarget(dataDir, opts);
 
-  const provider = new FakeProvider();
+  // Named so the "Answered by" badge on the seeded results reads as sample data, not as a real model.
+  const provider = new FakeProvider([], { name: "demo sample data", model: "canned answers" });
   const ctx: AppContext = {
     store: new Store(dataDir),
     getProvider: async () => provider,
