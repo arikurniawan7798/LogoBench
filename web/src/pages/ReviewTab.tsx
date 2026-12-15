@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type ApiError, type Personality, type ReviewResult } from "../api";
+import { api, takePrefetched, type ApiError, type Personality, type ReviewResult } from "../api";
 import ErrorBanner from "../components/ErrorBanner";
 import { BusyPanel } from "../components/loading";
 import { Badge, Button, Card, CardHeader, Chip, EmptyState, IconRefresh, IconSparkles, PageHeader, Skeleton } from "../components/ui";
@@ -34,7 +34,7 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
     let live = true;
     setState({ status: "loading" });
     setError(null);
-    api.getReview(projectId).then(
+    (takePrefetched<Awaited<ReturnType<typeof api.getReview>>>(`review:${projectId}`) ?? api.getReview(projectId)).then(
       (r) => live && setState(r ? { status: "ready", result: r.result, cached: r.cached, createdAt: r.createdAt } : { status: "empty" }),
       (e) => {
         if (!live) return;

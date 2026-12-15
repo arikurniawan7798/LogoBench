@@ -178,3 +178,23 @@ describe("App routes", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Forms" }, { timeout: 5000 })).toBeInTheDocument();
   });
 });
+
+describe("prefetch", () => {
+  it("hands the started request to the first taker only", async () => {
+    const { prefetch, takePrefetched } = await import("../api");
+    const load = vi.fn(async () => 42);
+    prefetch("k", load);
+    prefetch("k", load);
+    expect(load).toHaveBeenCalledTimes(1);
+    await expect(takePrefetched<number>("k")).resolves.toBe(42);
+    expect(takePrefetched("k")).toBeNull();
+  });
+
+  it("a failed prefetch is not an unhandled rejection and reaches the taker", async () => {
+    const { prefetch, takePrefetched } = await import("../api");
+    prefetch("bad", async () => {
+      throw new Error("nope");
+    });
+    await expect(takePrefetched("bad")).rejects.toThrow("nope");
+  });
+});

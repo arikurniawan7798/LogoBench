@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
 import { parseHash, useRoute, type Route } from "./router";
+import { api, prefetch } from "./api";
 import Home from "./pages/Home";
 import { ToastProvider } from "./components/toast";
 import { AppShell } from "./components/AppShell";
@@ -19,7 +20,13 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 
 // A deep link to a project starts downloading its chunk right away, alongside the server's mode check, instead of
 // after it (the lazy() above reuses this same request).
-if (typeof window !== "undefined" && parseHash(window.location.hash).page === "project") void loadProject().catch(() => {});
+// Its first two requests (the project, and the review for the default tab) start now too, in parallel.
+const initial = typeof window !== "undefined" ? parseHash(window.location.hash) : null;
+if (initial?.page === "project") {
+  void loadProject().catch(() => {});
+  prefetch(`project:${initial.id}`, () => api.getProject(initial.id));
+  if (initial.tab === "review") prefetch(`review:${initial.id}`, () => api.getReview(initial.id));
+}
 
 function Page({ route }: { route: Route }) {
   switch (route.page) {

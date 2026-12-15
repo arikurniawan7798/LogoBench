@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
-import { api, logoUrl, type ApiError, type Project as ProjectT } from "../api";
+import { api, logoUrl, takePrefetched, type ApiError, type Project as ProjectT } from "../api";
 import ErrorBanner from "../components/ErrorBanner";
 import ProjectTitle from "../components/ProjectTitle";
 import { buttonClasses, Card, cardClasses, cn, IconUpload, Skeleton, Spinner, TabPanel, Tabs } from "../components/ui";
@@ -42,7 +42,7 @@ export default function Project({ id, tab }: { id: string; tab: string }) {
     setProject(null);
     setError(null);
     setRenaming(false);
-    api.getProject(id).then(
+    (takePrefetched<ProjectT>(`project:${id}`) ?? api.getProject(id)).then(
       (p) => live && setProject(p),
       (e) => live && setError(report(e)),
     );

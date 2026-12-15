@@ -520,3 +520,22 @@ export function logoUrl(id: string, v?: string): string {
 }
 
 export const { listProjects, getProject, createProject, getReview, runReview, getSettings, saveSettings } = api;
+
+// ---- one-shot prefetch (a deep link starts its first requests before React has rendered) ----
+
+const prefetched = new Map<string, Promise<unknown>>();
+
+/** Starts `load` now and keeps the promise for the first `takePrefetched(key)`. */
+export function prefetch<T>(key: string, load: () => Promise<T>): void {
+  if (prefetched.has(key)) return;
+  const p = load();
+  p.catch(() => {}); // reported to whoever takes it; never an unhandled rejection
+  prefetched.set(key, p);
+}
+
+/** The prefetched promise for `key`, once (later calls fetch fresh), or null. */
+export function takePrefetched<T>(key: string): Promise<T> | null {
+  const p = prefetched.get(key) as Promise<T> | undefined;
+  prefetched.delete(key);
+  return p ?? null;
+}
