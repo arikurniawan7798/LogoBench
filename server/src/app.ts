@@ -23,7 +23,7 @@ import { errorHandler } from "./errors.js";
 import { MAX_UPLOAD_BYTES, MAX_JSON_BYTES } from "./limits.js";
 import { hostGuard, type HostCheckOptions } from "./hostcheck.js";
 import { createRateLimits, DEMO_RATE_LIMITS, heavyPassThrough, type RateLimitOptions } from "./ratelimit.js";
-import { DemoDisabledProvider, demoReadOnly, DEMO_JSON_BYTES, DEMO_UPLOAD_BYTES } from "./demo/guard.js";
+import { DemoDisabledProvider, demoReadOnly } from "./demo/guard.js";
 import { inlineScriptHashes, securityHeaders, spaContentSecurityPolicy } from "./security.js";
 
 export function createApp(
@@ -60,9 +60,8 @@ export function createApp(
       ? async () => new DemoDisabledProvider()
       : async () => deps.provider ?? createProvider(await loadSettings(store)),
     projects: projectService,
-    limits: demo
-      ? { uploadBytes: Math.min(uploadBytes, DEMO_UPLOAD_BYTES), jsonBytes: Math.min(jsonBytes, DEMO_JSON_BYTES) }
-      : { uploadBytes, jsonBytes },
+    // In demo mode no request body is ever read: the write guard refuses every non-GET request before any parser runs.
+    limits: { uploadBytes, jsonBytes },
     fontFetcher: deps.fontFetcher, // undefined: downloadFont uses global fetch
   };
   const limitOpts = deps.rateLimit ?? (demo ? DEMO_RATE_LIMITS : false);

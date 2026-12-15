@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import type { Express } from "express";
 import { request } from "./helpers/request.js";
@@ -106,6 +107,9 @@ const BLOCKED_WRITES = [
   "PUT /api/projects/:id/colors",
   "PUT /api/projects/:id/type",
   "PUT /api/settings",
+  // The stateless Tools take an uploaded image; the public demo accepts no untrusted bytes at all.
+  "POST /api/tools/background",
+  "POST /api/tools/favicons",
 ];
 
 /**
@@ -173,8 +177,8 @@ describe("demo route matrix", () => {
     const reads = routes.filter((r) => r.startsWith("GET "));
     const writes = routes.filter((r) => !r.startsWith("GET "));
     expect(reads).toEqual(REVIEWED_READS);
-    expect(writes).toEqual([...BLOCKED_WRITES, ...DEMO_ALLOWED_WRITES].sort());
-    expect(DEMO_ALLOWED_WRITES).toEqual(["POST /api/tools/favicons", "POST /api/tools/background"]);
+    expect(writes).toEqual([...BLOCKED_WRITES].sort());
+    expect(DEMO_ALLOWED_WRITES).toEqual([]);
   });
 
   it("every heavy route carries the heavy-route middleware, in demo and in local mode", () => {
@@ -192,7 +196,8 @@ describe("demo route matrix", () => {
     for (const route of BLOCKED_WRITES) {
       const { method, url } = concrete(route);
       const req = request(app)[method.toLowerCase() as "post"](url);
-      const res = route.endsWith("/versions") || route === "POST /api/projects" ? await req.attach("logo", png, "x.png") : await req.send({ name: "x", text: "x" });
+      const upload = route.endsWith("/versions") || route === "POST /api/projects" || route.startsWith("POST /api/tools/");
+      const res = upload ? await req.attach("logo", png, "x.png") : await req.send({ name: "x", text: "x" });
       expect(res.status, route).toBe(403);
       expect(res.body, route).toEqual({ error: { code: "DEMO_MODE", message: DEMO_MESSAGE } });
     }
@@ -224,21 +229,15 @@ describe("demo route matrix", () => {
     for (const [url] of fetchSpy.mock.calls as unknown as [string][]) expect(String(url)).toMatch(/^https:\/\/fonts\.googleapis\.com\//);
   }, 60_000);
 
-  it("the allow-listed Tools endpoints work and store nothing", async () => {
-    const before = await snapshot(dir);
-    const fav = await request(app).post("/api/tools/favicons").attach("logo", png, "logo.png");
-    expect(fav.status).toBe(200);
-    expect(fav.headers["content-type"]).toBe("application/zip");
-    const bg = await request(app).post("/api/tools/background").field("width", "320").field("height", "200").field("color", "#FFFFFF").attach("logo", png, "logo.png");
-    expect(bg.status).toBe(200);
-    expect(bg.headers["content-type"]).toBe("image/png");
-    expect(await snapshot(dir)).toEqual(before);
-  });
-
-  it("caps Tools uploads at 2 MB in demo mode", async () => {
-    const big = Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024 + 1)]);
-    const res = await request(app).post("/api/tools/favicons").attach("logo", big, "big.png");
-    expect(res.status).toBe(413);
+  it("the Tools refuse even a hostile upload instantly, before reading it", async () => {
+    const hostile = fs.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "hostile-use-fanout.svg"));
+    const started = Date.now();
+    for (const url of ["/api/tools/favicons", "/api/tools/background"]) {
+      const res = await request(app).post(url).attach("logo", await hostile, { filename: "x.svg", contentType: "image/svg+xml" });
+      expect(res.status, url).toBe(403);
+      expect(res.body.error.code).toBe("DEMO_MODE");
+    }
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });
 

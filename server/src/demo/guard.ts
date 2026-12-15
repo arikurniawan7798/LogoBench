@@ -6,13 +6,11 @@ export const DEMO_MESSAGE =
   "This is a read-only demo with sample data. Run LogoBench locally to use your own logos and API key.";
 
 /**
- * The only non-GET requests the demo serves: the stateless Tools endpoints. They take an uploaded image, return
- * generated files and store nothing (server/src/routes/export.ts); uploads are capped at DEMO_UPLOAD_BYTES.
- * Compared against the exact request path: any other spelling (case, trailing slash, encoding) is refused.
+ * Non-GET requests the demo serves: none. The public demo accepts no untrusted bytes at all (the stateless Tools,
+ * which take an uploaded image, are refused too). Kept as an explicit, empty allow-list: anything added here must be
+ * compared against the exact request path and reviewed in the route-matrix test.
  */
-export const DEMO_ALLOWED_WRITES: readonly string[] = ["POST /api/tools/favicons", "POST /api/tools/background"];
-export const DEMO_UPLOAD_BYTES = 2 * 1024 * 1024;
-export const DEMO_JSON_BYTES = 16 * 1024;
+export const DEMO_ALLOWED_WRITES: readonly string[] = [];
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -25,7 +23,7 @@ export class DemoModeError extends Error {
   }
 }
 
-/** Allow-list write protection: reads everywhere, plus DEMO_ALLOWED_WRITES; everything else is 403 DEMO_MODE. */
+/** Allow-list write protection: reads (GET/HEAD/OPTIONS) only, plus DEMO_ALLOWED_WRITES (empty); everything else is 403 DEMO_MODE. */
 export function demoReadOnly(): RequestHandler {
   const allowed = new Set(DEMO_ALLOWED_WRITES);
   return (req: Request, res: Response, next: NextFunction) => {
