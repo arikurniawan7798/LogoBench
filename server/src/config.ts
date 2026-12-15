@@ -1,9 +1,15 @@
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-dotenv.config({ path: path.join(repoRoot, ".env") });
+
+/** DEMO_MODE=1 or DEMO_MODE=true (case-insensitive, surrounding spaces ignored). */
+export const isDemoValue = (v: string | undefined): boolean => /^(1|true)$/i.test((v ?? "").trim());
+
+// The read-only public demo never reads .env (it must never pick up a GEMINI_API_KEY from a file next to the code).
+if (!isDemoValue(process.env.DEMO_MODE)) dotenv.config({ path: path.join(repoRoot, ".env") });
 
 /** Current free-tier Gemini vision "flash" model; override via settings. */
 export const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
@@ -12,14 +18,106 @@ export const GEMINI_TIMEOUT_MS = 60_000;
 export const OLLAMA_TIMEOUT_MS = 180_000;
 export const DEFAULT_OLLAMA_MODEL = "llama3.2-vision";
 export const DEFAULT_OLLAMA_URL = "http://localhost:11434";
+/** Linked from the demo banner ("Get the source on GitHub"); override with DEMO_REPO_URL. */
+export const DEFAULT_REPO_URL = "https://github.com/arikurniawan7798/LogoBench";
 
-export function loadConfig(): { port: number; dataDir: string; geminiKey?: string } {
+/** A configuration value that makes the server refuse to start (the message is shown as is). */
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigError";
+  }
+}
+
+export type Config = {
+  port: number;
+  dataDir: string;
+  /** Never set in demo mode. */
+  geminiKey?: string;
+  /** Read-only public demo (DEMO_MODE). */
+  demo: boolean;
+  /** Address to listen on (HOST, default 127.0.0.1). Non-loopback addresses are only allowed in demo mode. */
+  host: string;
+  /** Extra public host names for the Host/Origin guard (ALLOWED_HOSTS); always empty outside demo mode. */
+  allowedHosts: string[];
+  /** Number of reverse-proxy hops to trust for the client IP (TRUST_PROXY), or false. */
+  trustProxy: number | false;
+  /** Source link shown by the demo banner (DEMO_REPO_URL). */
+  repoUrl: string;
+};
+
+const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+/** An exact DNS name (two or more labels), or "*." plus a name of two or more labels. No port, no trailing dot. */
+const HOST_PATTERN_RE = new RegExp(`^(?:\\*\\.)?${LABEL}(?:\\.${LABEL})+$`);
+
+function parseAllowedHosts(raw: string | undefined): string[] {
+  const out: string[] = [];
+  for (const part of (raw ?? "").split(",")) {
+    const name = part.trim().toLowerCase();
+    if (!name) continue;
+    if (!HOST_PATTERN_RE.test(name)) {
+      throw new ConfigError(
+        `ALLOWED_HOSTS: "${part.trim()}" is not a host name. Use exact names like demo.example.com or one leading wildcard like *.onrender.com (no scheme, port or trailing dot).`,
+      );
+    }
+    out.push(name);
+  }
+  return out;
+}
+
+function parseTrustProxy(raw: string | undefined): number | false {
+  const v = (raw ?? "").trim();
+  if (!v) return false;
+  if (!/^\d{1,2}$/.test(v) || Number(v) > 10) throw new ConfigError(`TRUST_PROXY must be a number of proxy hops between 0 and 10 (got "${v}").`);
+  return Number(v) || false;
+}
+
+function parseRepoUrl(raw: string | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v) return DEFAULT_REPO_URL;
+  let url: URL;
+  try {
+    url = new URL(v);
+  } catch {
+    throw new ConfigError(`DEMO_REPO_URL must be an https:// URL (got "${v}").`);
+  }
+  if (url.protocol !== "https:") throw new ConfigError(`DEMO_REPO_URL must be an https:// URL (got "${v}").`);
+  return url.href;
+}
+
+/** Reads the server configuration from the environment (process.env by default). Throws ConfigError on invalid values. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const demo = isDemoValue(env.DEMO_MODE);
+  // A relative DATA_DIR is resolved from the repository root (npm workspace scripts run with cwd server/).
+  // The demo writes its seeded sample data to an ephemeral folder unless DATA_DIR says otherwise.
+  const dataDir = env.DATA_DIR
+    ? path.resolve(repoRoot, env.DATA_DIR)
+    : demo
+      ? path.join(os.tmpdir(), "logobench-demo")
+      : path.join(repoRoot, "data");
   return {
-    port: Number(process.env.PORT) || 3001,
-    // A relative DATA_DIR is resolved from the repository root (npm workspace scripts run with cwd server/).
-    dataDir: process.env.DATA_DIR
-      ? path.resolve(repoRoot, process.env.DATA_DIR)
-      : path.join(repoRoot, "data"),
-    geminiKey: process.env.GEMINI_API_KEY || undefined,
+    port: Number(env.PORT) || 3001,
+    dataDir,
+    geminiKey: demo ? undefined : env.GEMINI_API_KEY || undefined,
+    demo,
+    host: (env.HOST ?? "").trim() || "127.0.0.1",
+    allowedHosts: demo ? parseAllowedHosts(env.ALLOWED_HOSTS) : [],
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
+    repoUrl: demo ? parseRepoUrl(env.DEMO_REPO_URL) : DEFAULT_REPO_URL,
   };
+}
+
+/** True for addresses that only accept connections from this machine. */
+export function isLoopbackHost(host: string): boolean {
+  const h = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+/** LogoBench has no accounts: listening on a public interface is only allowed for the read-only demo. */
+export function assertBindAllowed(config: Pick<Config, "host" | "demo">): void {
+  if (!config.demo && !isLoopbackHost(config.host)) {
+    throw new ConfigError(
+      `Binding to a non-loopback address is only allowed in DEMO_MODE: LogoBench has no login. HOST is "${config.host}"; unset it to listen on 127.0.0.1.`,
+    );
+  }
 }
