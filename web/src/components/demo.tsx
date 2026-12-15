@@ -100,7 +100,7 @@ export function DemoBanner() {
         <p className="min-w-0 flex-1">
           <span className="font-semibold">Read-only demo with sample data</span> — AI actions are disabled.{" "}
           {repoUrl && (
-            <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="font-medium">
+            <a href={repoUrl} target="_blank" rel="noopener noreferrer">
               Get the source on GitHub
             </a>
           )}

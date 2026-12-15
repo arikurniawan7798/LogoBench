@@ -70,10 +70,17 @@ export default function Home() {
         id="home-title"
         title="Put a logo on the bench"
         description={
-          <p>
-            Upload a mark to get a structured critique, then work up its colors, type and mockups. Everything stays on this machine
-            except the image sent to the AI provider you choose in Settings.
-          </p>
+          demo ? (
+            <p>
+              Upload a mark to get a structured critique, then work up its colors, type and mockups. This demo shows invented sample
+              brands: open one to browse its review, palette, type, mockups and exports.
+            </p>
+          ) : (
+            <p>
+              Upload a mark to get a structured critique, then work up its colors, type and mockups. Everything stays on this machine
+              except the image sent to the AI provider you choose in Settings.
+            </p>
+          )
         }
       />
 

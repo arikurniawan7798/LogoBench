@@ -32,11 +32,19 @@ const MAX_DIM = 8192;
 const MAX_PIXELS = 33_000_000;
 
 export default function ToolsPage() {
+  const { demo } = useDemo();
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Tools"
-        description={<p>Quick utilities that work on any image, no project needed. Files are processed on this machine.</p>}
+        description={
+          <p>
+            Quick utilities that work on any image, no project needed.{" "}
+            {demo
+              ? "These work in the demo too: your file is processed on the demo server, sent straight back and never stored."
+              : "Files are processed on this machine."}
+          </p>
+        }
       />
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <FaviconTool />
