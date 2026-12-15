@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { applyTheme, loadTheme, saveTheme, type ThemeChoice } from "../theme";
+import { useSyncExternalStore } from "react";
+import { getTheme, setTheme, subscribeTheme, type ThemeChoice } from "../theme";
 import { cn } from "./ui/cn";
 import { IconMonitor, IconMoon, IconSun } from "./ui/icons";
 
@@ -10,17 +10,12 @@ const OPTIONS: { value: ThemeChoice; label: string; Icon: typeof IconSun }[] = [
 ];
 
 /**
- * Light / Dark / Auto (follow the OS). The choice is remembered in this browser only. In the icon rail (md) the labels
- * are visually hidden but stay the buttons' names.
+ * Light / Dark / Auto (follow the OS). The choice is remembered in this browser only and shared with the "t" shortcut.
+ * In the icon rail (md) the labels are visually hidden but stay the buttons' names.
  */
 export default function ThemeSwitch({ className }: { className?: string }) {
-  const [choice, setChoice] = useState<ThemeChoice>(() => loadTheme());
-
-  const pick = (value: ThemeChoice) => {
-    setChoice(value);
-    applyTheme(value);
-    saveTheme(value);
-  };
+  const choice = useSyncExternalStore(subscribeTheme, getTheme);
+  const pick = (value: ThemeChoice) => setTheme(value);
 
   return (
     <div
@@ -36,7 +31,7 @@ export default function ThemeSwitch({ className }: { className?: string }) {
           title={value === "system" ? "Follow your system setting" : `${label} theme`}
           onClick={() => pick(value)}
           className={cn(
-            "flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors",
+            "flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors pointer-coarse:h-11",
             choice === value ? "bg-surface text-fg shadow-xs ring-1 ring-line" : "text-fg-muted hover:text-fg",
           )}
         >
