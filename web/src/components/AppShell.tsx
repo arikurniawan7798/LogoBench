@@ -18,8 +18,8 @@ import { ConnectionBanner } from "./ConnectionBanner";
 import { ShortcutsButton } from "./Shortcuts";
 import { cn } from "./ui/cn";
 import { buttonClasses } from "./ui/Button";
+import { BrandSymbol, BrandWordmark } from "./Brand";
 import {
-  BrandMark,
   IconChevronRight,
   IconClose,
   IconCompare,
@@ -267,8 +267,10 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
             className="flex items-center gap-2.5 rounded-lg text-fg no-underline"
             aria-current={route.page === "home" ? "page" : undefined}
           >
-            <BrandMark />
-            <span className="text-[0.9375rem] font-semibold tracking-tight md:max-lg:sr-only">LogoBench</span>
+            {/* Full logo in the sidebar and the drawer, the symbol alone in the md icon rail; the name is the text. */}
+            <BrandWordmark height={34}className="md:max-lg:hidden" />
+            <BrandSymbol size={32} className="hidden md:max-lg:block" />
+            <span className="sr-only">LogoBench</span>
           </a>
           {open && (
             <button
@@ -347,7 +349,7 @@ export function AppShell({ route, children }: { route: Route; children: ReactNod
               <IconMenu className="size-5" />
             </button>
             <a href={href.home()} className="shrink-0 rounded-lg md:hidden" aria-label="LogoBench home">
-              <BrandMark className="size-7" />
+              <BrandSymbol size={28} className="block" />
             </a>
             <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
               <ol className="flex min-w-0 items-center gap-1.5 text-sm">

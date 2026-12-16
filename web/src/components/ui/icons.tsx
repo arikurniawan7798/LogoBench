@@ -237,16 +237,3 @@ export const IconCompass = (p: P) => (
     <path d="m15.5 8.5-2 5-5 2 2-5z" />
   </Icon>
 );
-
-/** The LogoBench mark: a bench with a logo disc resting on it. */
-export function BrandMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false" className={cn("size-8 shrink-0", className)}>
-      <rect width="32" height="32" rx="9" className="fill-accent" />
-      <circle cx="16" cy="12.5" r="5" fill="none" stroke="white" strokeWidth="2.4" />
-      <rect x="7" y="19.5" width="18" height="2.6" rx="1.3" fill="white" />
-      <rect x="9" y="22" width="2.2" height="4" rx="1" fill="white" fillOpacity="0.75" />
-      <rect x="20.8" y="22" width="2.2" height="4" rx="1" fill="white" fillOpacity="0.75" />
-    </svg>
-  );
-}
