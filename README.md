@@ -231,7 +231,7 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 - **Resilience**: pages and tabs are code-split and load behind skeletons shaped like the content; a route-level error
   boundary shows a friendly fallback instead of a blank page; when the server stops answering, one banner says so and
   retries on its own instead of a toast per failed request.
-- **Tests**: 809 (672 server, 137 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
+- **Tests**: 821 (672 server, 149 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
   downloads both zips over the real HTTP stack with a fake provider and a fake font server, so the suite needs no network.
 - **A Windows test-runner crash, worked around**: on the Windows development machine (Node 24), a process opening many
   loopback TCP connections occasionally died with a native fast-fail (exit code `0xC0000409`, no JS error), roughly once

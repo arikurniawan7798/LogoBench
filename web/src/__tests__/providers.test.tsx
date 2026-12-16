@@ -45,6 +45,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+type User = ReturnType<typeof userEvent.setup>;
+/** Opens a SelectMenu and returns its listbox. */
+async function openMenu(user: User, combo: HTMLElement) {
+  if (combo.getAttribute("aria-expanded") !== "true") await user.click(combo);
+  return screen.getByRole("listbox");
+}
+/** data-value of every option in the open listbox, in order. */
+const valuesOf = (listbox: HTMLElement) => within(listbox).getAllByRole("option").map((o) => o.getAttribute("data-value"));
+async function pick(user: User, combo: HTMLElement, value: string) {
+  const listbox = await openMenu(user, combo);
+  const option = within(listbox).getAllByRole("option").find((o) => o.getAttribute("data-value") === value);
+  if (!option) throw new Error(`no option ${value}`);
+  await user.click(option);
+}
+
 describe("Settings: providers", () => {
   it("offers four providers as radios and a backup select that excludes the primary", async () => {
     mockFetch({ "GET /api/settings": () => ({ status: 200, body: settings }) });
@@ -55,14 +70,15 @@ describe("Settings: providers", () => {
     expect(radios.map((r) => (r as HTMLInputElement).value)).toEqual(["gemini", "ollama", "openai-compatible", "cloudflare"]);
     expect(within(group).getByRole("radio", { name: /gemini/i })).toBeChecked();
 
-    const backup = screen.getByLabelText(/backup provider \(optional\)/i) as HTMLSelectElement;
-    expect([...backup.options].map((o) => o.value)).toEqual(["", "ollama", "openai-compatible", "cloudflare"]);
-    await user.selectOptions(backup, "cloudflare");
-    expect(backup.value).toBe("cloudflare");
+    const backup = screen.getByRole("combobox", { name: /backup provider \(optional\)/i });
+    expect(backup).toHaveTextContent("None");
+    expect(valuesOf(await openMenu(user, backup))).toEqual(["", "ollama", "openai-compatible", "cloudflare"]);
+    await pick(user, backup, "cloudflare");
+    expect(backup).toHaveTextContent("Cloudflare Workers AI");
     // choosing the backup's provider as primary clears the backup
     await user.click(within(group).getByRole("radio", { name: /cloudflare workers ai/i }));
-    expect(backup.value).toBe("");
-    expect([...backup.options].map((o) => o.value)).not.toContain("cloudflare");
+    expect(backup).toHaveTextContent("None");
+    expect(valuesOf(await openMenu(user, backup))).not.toContain("cloudflare");
   });
 
   it("never has an input for a key, token or account id; shows set / not set badges instead", async () => {
@@ -95,7 +111,7 @@ describe("Settings: providers", () => {
     const user = userEvent.setup();
     render(<Settings />);
     const oa = await screen.findByRole("group", { name: "OpenAI-compatible" });
-    await user.selectOptions(within(oa).getByLabelText("Preset"), "openrouter");
+    await pick(user, within(oa).getByRole("combobox", { name: "Preset" }), "openrouter");
     expect(within(oa).getByLabelText("Base URL")).toHaveValue(OPENAI_PRESETS[0].url);
     const model = within(oa).getByLabelText("Model id");
     await user.type(model, "meta-llama/llama-4-scout");
@@ -139,42 +155,46 @@ describe("Settings: providers", () => {
     ]);
     expect(ids.join(" ")).not.toMatch(/kimi|llava|moondream|clef/i);
     mockFetch({ "GET /api/settings": () => ({ status: 200, body: settings }) });
+    const user = userEvent.setup();
     render(<Settings />);
     const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
-    const select = within(cf).getByRole("combobox", { name: "Model" }) as HTMLSelectElement;
-    expect(select).toHaveClass("select-chevron");
-    // first time: the disabled placeholder is selected and the free-text field is hidden
-    expect(select.value).toBe("");
-    const placeholder = within(select).getByRole("option", { name: "Choose a model" }) as HTMLOptionElement;
-    expect(placeholder).toBeDisabled();
+    const combo = within(cf).getByRole("combobox", { name: "Model" });
+    // first time: the placeholder shows and the free-text field is hidden
+    expect(combo).toHaveTextContent("Choose a model");
     expect(within(cf).queryByLabelText("Model id")).toBeNull();
-    // groups, in order, with short readable option text and the exact @cf ids as values
-    const groups = [...select.querySelectorAll("optgroup")].map((g) => [
-      g.label,
-      [...g.querySelectorAll("option")].map((o) => [o.value, o.textContent]),
-    ]);
+    const listbox = await openMenu(user, combo);
+    const groups = within(listbox)
+      .getAllByRole("group")
+      .map((g) => [
+        g.getAttribute("aria-label"),
+        within(g)
+          .getAllByRole("option")
+          .map((o) => [o.getAttribute("data-value"), o.textContent]),
+      ]);
     expect(groups).toEqual([
-      ["Recommended", [["@cf/mistralai/mistral-small-3.1-24b-instruct", "Mistral Small 3.1 24B · verified · ~60 neurons/review · ~160 reviews/day"]]],
+      ["Recommended", [["@cf/mistralai/mistral-small-3.1-24b-instruct", "Mistral Small 3.1 24Bverified · ~60 neurons/review · ~160 reviews/day"]]],
       [
         "Other free image-capable models (examples)",
         [
-          ["@cf/meta/llama-4-scout-17b-16e-instruct", "Llama 4 Scout 17B · tested with a tiny image only"],
-          ["@cf/meta/llama-3.2-11b-vision-instruct", "Llama 3.2 11B Vision · not yet tested"],
+          ["@cf/meta/llama-4-scout-17b-16e-instruct", "Llama 4 Scout 17Btested with a tiny image only"],
+          ["@cf/meta/llama-3.2-11b-vision-instruct", "Llama 3.2 11B Visionnot yet tested"],
         ],
       ],
-      ["Not recommended", [["@cf/qwen/qwen3.8-27b", "Qwen 3.8 27B · reasoning model · ~283 neurons/review · ~35 reviews/day · can be cut off"]]],
+      ["Not recommended", [["@cf/qwen/qwen3.8-27b", "Qwen 3.8 27Breasoning model · ~283 neurons/review · ~35 reviews/day · can be cut off"]]],
+      [null, [["__other__", "Other model id…Paste any id from Cloudflare's catalogue"]]],
     ]);
-    const last = select.options[select.options.length - 1]!;
-    expect([last.value, last.textContent]).toEqual(["__other__", "Other model id…"]);
-    expect(select.textContent).not.toMatch(/kimi|llava|moondream|clef/i);
+    expect(listbox.textContent).not.toMatch(/kimi|llava|moondream|clef/i);
+    // the popup lives in a portal on <body>, not inside the card (so no card can clip it)
+    expect(cf.contains(listbox)).toBe(false);
+    await user.keyboard("{Escape}");
     expect(within(cf).getByText(/real logos cost more than tiny test images/i)).toBeInTheDocument();
     expect(within(cf).getByText(/cannot know which models are free on your plan/i)).toBeInTheDocument();
     // transport lives in a collapsed "Advanced" section
     expect(within(cf).getByText(/advanced: transport/i).closest("details")).not.toHaveAttribute("open");
-    expect(within(cf).getByLabelText("Endpoint")).toHaveValue("openai");
+    expect(within(cf).getByRole("combobox", { name: "Endpoint", hidden: true })).toHaveTextContent("OpenAI-compatible");
   });
 
-  it("choosing a listed model shows its note; Save sends the exact id", async () => {
+  it("choosing a listed model shows its note; Save sends the exact id; an empty model blocks Save", async () => {
     const put = vi.fn();
     mockFetch({
       "GET /api/settings": () => ({ status: 200, body: { ...settings, provider: "cloudflare" } }),
@@ -187,21 +207,22 @@ describe("Settings: providers", () => {
     const user = userEvent.setup();
     render(<Settings />);
     const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
-    const select = within(cf).getByRole("combobox", { name: "Model" });
-    // empty model: the browser's required check blocks Save, as before
-    expect(select).toBeRequired();
+    const combo = within(cf).getByRole("combobox", { name: "Model" });
+    expect(combo).toHaveAttribute("aria-required", "true");
     await user.click(screen.getByRole("button", { name: /save settings/i }));
     expect(put).not.toHaveBeenCalled();
-    await user.selectOptions(select, "@cf/qwen/qwen3.8-27b");
-    expect(select).toHaveAccessibleDescription(/reasoning model, expensive: not recommended\..*283 neurons.*35 reviews a day.*cut off/i);
-    await user.selectOptions(select, "@cf/mistralai/mistral-small-3.1-24b-instruct");
+    await pick(user, combo, "@cf/qwen/qwen3.8-27b");
+    expect(combo).toHaveAccessibleDescription(/reasoning model, expensive: not recommended\..*283 neurons.*35 reviews a day.*cut off/i);
+    await pick(user, combo, "@cf/mistralai/mistral-small-3.1-24b-instruct");
+    expect(combo).toHaveTextContent("Mistral Small 3.1 24B");
     const note = within(cf).getByText(/^Recommended starting point \(verified\)/);
     expect(note).toHaveTextContent(/3 of 3 real reviews.*55 to 75 neurons.*160 reviews a day/);
     expect(within(cf).queryByLabelText("Model id")).toBeNull();
-    await user.selectOptions(select, "@cf/meta/llama-3.2-11b-vision-instruct");
+    await pick(user, combo, "@cf/meta/llama-3.2-11b-vision-instruct");
     expect(within(cf).getByText("Not yet tested.")).toBeInTheDocument();
-    await user.selectOptions(select, "@cf/meta/llama-4-scout-17b-16e-instruct");
+    await pick(user, combo, "@cf/meta/llama-4-scout-17b-16e-instruct");
     expect(within(cf).getByText(/verified with a tiny test image only/i)).toBeInTheDocument();
+    expect(combo).toHaveFocus();
     await user.click(screen.getByRole("button", { name: /save settings/i }));
     expect(put).toHaveBeenCalledTimes(1);
     expect(put.mock.calls[0][0].cloudflareModel).toBe("@cf/meta/llama-4-scout-17b-16e-instruct");
@@ -220,9 +241,14 @@ describe("Settings: providers", () => {
     const user = userEvent.setup();
     render(<Settings />);
     const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
-    const select = within(cf).getByRole("combobox", { name: "Model" });
-    expect(select).toHaveValue("@cf/mistralai/mistral-small-3.1-24b-instruct");
-    await user.selectOptions(select, "__other__");
+    const combo = within(cf).getByRole("combobox", { name: "Model" });
+    expect(combo).toHaveTextContent("Mistral Small 3.1 24B");
+    const listbox = await openMenu(user, combo);
+    expect(within(listbox).getAllByRole("option", { selected: true }).map((o) => o.getAttribute("data-value"))).toEqual([
+      "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    ]);
+    await pick(user, combo, "__other__");
+    expect(combo).toHaveTextContent("Other model id…");
     const field = within(cf).getByLabelText("Model id");
     expect(field).toHaveValue("@cf/mistralai/mistral-small-3.1-24b-instruct");
     expect(field).toHaveClass("font-mono");
@@ -233,8 +259,8 @@ describe("Settings: providers", () => {
     expect(put.mock.calls[0][0].cloudflareModel).toBe("@cf/vendor/my-vision-model");
     // still "Other" after the save round-trip
     expect(await within(cf).findByLabelText("Model id")).toHaveValue("@cf/vendor/my-vision-model");
-    expect(select).toHaveValue("__other__");
-    await user.selectOptions(select, "@cf/qwen/qwen3.8-27b");
+    expect(combo).toHaveTextContent("Other model id…");
+    await pick(user, combo, "@cf/qwen/qwen3.8-27b");
     expect(within(cf).queryByLabelText("Model id")).toBeNull();
   });
 
@@ -250,7 +276,7 @@ describe("Settings: providers", () => {
     const user = userEvent.setup();
     render(<Settings />);
     const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
-    expect(within(cf).getByRole("combobox", { name: "Model" })).toHaveValue("__other__");
+    expect(within(cf).getByRole("combobox", { name: "Model" })).toHaveTextContent("Other model id…");
     const field = within(cf).getByLabelText("Model id");
     expect(field).toHaveValue("@cf/someone/custom-vision");
     expect(within(cf).getByText(/a model you chose yourself/i)).toBeInTheDocument();
@@ -266,7 +292,7 @@ describe("Settings: providers", () => {
     render((<DemoProvider value={demo}>{<Settings />}</DemoProvider>) as ReactNode);
     await screen.findByText(/settings are read-only in this demo/i);
     for (const r of screen.getAllByRole("radio")) expect(r).toBeDisabled();
-    expect(screen.getByLabelText(/backup provider/i)).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: /backup provider/i })).toBeDisabled();
     expect(within(screen.getByRole("group", { name: "Cloudflare Workers AI" })).getByRole("combobox", { name: "Model" })).toBeDisabled();
   });
 

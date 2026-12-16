@@ -13,7 +13,7 @@ import {
   IconChevronRight,
   Input,
   PageHeader,
-  Select,
+  SelectMenu,
   Skeleton,
 } from "../components/ui";
 import { useApiError, useToast, useToastsEnabled } from "../components/toast";
@@ -245,19 +245,25 @@ export default function Settings() {
               </div>
 
               <div className="mt-5 grid gap-4 border-t border-line pt-5 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] md:items-start">
-                <Select
+                <SelectMenu
                   id="backup-provider"
                   label="Backup provider (optional)"
                   value={form.backupProvider ?? ""}
-                  onChange={(e) => set("backupProvider", (e.target.value || null) as Provider | null)}
-                >
-                  <option value="">None</option>
-                  {PROVIDERS.filter((id) => id !== form.provider).map((id) => (
-                    <option key={id} value={id}>
-                      {PROVIDER_NAMES[id]}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={(v) => set("backupProvider", (v || null) as Provider | null)}
+                  showDescription={false}
+                  groups={[
+                    { id: "none", options: [{ value: "", label: "None", description: "Only the main provider answers." }] },
+                    {
+                      id: "providers",
+                      divider: true,
+                      options: PROVIDERS.filter((id) => id !== form.provider).map((id) => ({
+                        value: id,
+                        label: PROVIDER_NAMES[id],
+                        description: ready(id, saved, form) ? "configured" : id === "ollama" ? "local" : "needs its key in .env",
+                      })),
+                    },
+                  ]}
+                />
                 <p className="text-[0.8125rem] leading-6 text-fg-muted md:pt-7">
                   Answers only when the main provider is rate limited, unreachable or out of its daily free allowance. Key, model and
                   answer problems are shown to you instead, never hidden behind the backup. Results say which provider answered.
@@ -369,23 +375,21 @@ function OpenAiCard({ form, saved, set, problem, highlighted }: CardProps & { pr
         actions={<KeyBadge ok={saved.hasOpenaiKey} yes="Key set" no="No key" />}
       />
       <div className="flex flex-col gap-4">
-        <Select
+        <SelectMenu
           id="openai-preset"
           label="Preset"
           value={preset?.id ?? ""}
-          onChange={(e) => {
-            const p = OPENAI_PRESETS.find((x) => x.id === e.target.value);
+          onChange={(v) => {
+            const p = OPENAI_PRESETS.find((x) => x.id === v);
             if (p) set("openaiBaseUrl", p.url);
           }}
+          showDescription={false}
           hint="Examples only: picking one fills in the base URL."
-        >
-          <option value="">Custom URL</option>
-          {OPENAI_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </Select>
+          groups={[
+            { id: "custom", options: [{ value: "", label: "Custom URL", description: "Type the base URL below." }] },
+            { id: "presets", divider: true, options: OPENAI_PRESETS.map((p) => ({ value: p.id, label: p.name, description: p.url })) },
+          ]}
+        />
         <Input
           id="openai-base-url"
           label="Base URL"
@@ -461,14 +465,14 @@ function CloudflareCard({ form, saved, set, highlighted }: CardProps) {
         }
       />
       <div className="flex flex-col gap-4">
-        <Select
+        <SelectMenu
           id="cloudflare-model-select"
           label="Model"
           required={needed}
           value={selectValue}
+          placeholder="Choose a model"
           describedBy="cloudflare-model-note"
-          onChange={(e) => {
-            const v = e.target.value;
+          onChange={(v) => {
             if (v === OTHER_MODEL) {
               setOther(true);
               return; // keep the current value as the starting point of the text field
@@ -476,21 +480,19 @@ function CloudflareCard({ form, saved, set, highlighted }: CardProps) {
             setOther(false);
             set("cloudflareModel", v);
           }}
-        >
-          <option value="" disabled>
-            Choose a model
-          </option>
-          {CLOUDFLARE_GROUPS.map((g) => (
-            <optgroup key={g.id} label={g.label}>
-              {CLOUDFLARE_CANDIDATES.filter((m) => m.group === g.id).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} · {m.short}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-          <option value={OTHER_MODEL}>Other model id…</option>
-        </Select>
+          groups={[
+            ...CLOUDFLARE_GROUPS.map((g) => ({
+              id: g.id,
+              label: g.label,
+              options: CLOUDFLARE_CANDIDATES.filter((m) => m.group === g.id).map((m) => ({ value: m.id, label: m.name, description: m.short })),
+            })),
+            {
+              id: "other-id",
+              divider: true,
+              options: [{ value: OTHER_MODEL, label: "Other model id…", description: "Paste any id from Cloudflare's catalogue" }],
+            },
+          ]}
+        />
         {other && (
           <Input
             id="cloudflare-model"
@@ -548,16 +550,22 @@ function CloudflareCard({ form, saved, set, highlighted }: CardProps) {
             Advanced: transport
           </summary>
           <div className="border-t border-line px-3.5 py-3.5">
-            <Select
+            <SelectMenu
               id="cloudflare-transport"
               label="Endpoint"
               value={form.cloudflareTransport}
-              onChange={(e) => set("cloudflareTransport", e.target.value as SettingsInput["cloudflareTransport"])}
+              onChange={(v) => set("cloudflareTransport", v as SettingsInput["cloudflareTransport"])}
               hint="Both send the same request; switch only if one of them misbehaves for your model."
-            >
-              <option value="openai">OpenAI-compatible (/ai/v1/chat/completions)</option>
-              <option value="native">Native Workers AI (/ai/run/model)</option>
-            </Select>
+              groups={[
+                {
+                  id: "transports",
+                  options: [
+                    { value: "openai", label: "OpenAI-compatible", description: "/ai/v1/chat/completions" },
+                    { value: "native", label: "Native Workers AI", description: "/ai/run/<model>" },
+                  ],
+                },
+              ]}
+            />
           </div>
         </details>
         <PrivacyNote>The logo image is sent to Cloudflare; check Cloudflare&rsquo;s current terms on how requests are handled.</PrivacyNote>
