@@ -41,6 +41,12 @@ export type CallStats = {
   firstReplyInvalid: boolean;
   usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number; neurons?: number };
   reportedModel?: string;
+  /** finish_reason of the last reply ("stop", "length", ...), when the server reports one. */
+  finishReason?: string;
+  /** The last reply carried a reasoning field (a "thinking" model); its text is never used. */
+  reasoning?: boolean;
+  /** max_tokens sent with the last request. */
+  maxTokens?: number;
 };
 
 export interface Provider {

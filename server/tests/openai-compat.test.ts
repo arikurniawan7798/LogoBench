@@ -1,6 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
 import { z } from "zod";
-import { OpenAiCompatProvider, MAX_OUTPUT_TOKENS, extractReply, GENERIC_PAID_MESSAGE } from "../src/ai/openai-compat.js";
+import {
+  OpenAiCompatProvider,
+  MAX_OUTPUT_TOKENS,
+  MAX_OUTPUT_TOKENS_RETRY,
+  TRUNCATED_MESSAGE,
+  extractReply,
+  GENERIC_PAID_MESSAGE,
+} from "../src/ai/openai-compat.js";
 import { AiError } from "../src/ai/provider.js";
 import { OPENROUTER_FREE_ONLY } from "../src/ai/baseurl.js";
 
@@ -123,7 +130,13 @@ describe("OpenAiCompatProvider replies", () => {
   });
 
   it("extractReply leaves usage out when the server reports none", () => {
-    expect(extractReply({ choices: [{ message: { content: "x" } }] })).toEqual({ text: "x", usage: undefined, model: undefined });
+    expect(extractReply({ choices: [{ message: { content: "x" } }] })).toEqual({
+      text: "x",
+      usage: undefined,
+      model: undefined,
+      finishReason: undefined,
+      reasoning: false,
+    });
   });
 
   it("invalid JSON, then one corrective retry carrying a hint; the stats say the first reply was invalid", async () => {
@@ -144,6 +157,73 @@ describe("OpenAiCompatProvider replies", () => {
   it("empty content -> BAD_OUTPUT", async () => {
     const f = vi.fn().mockImplementation(async () => json(200, { choices: [{ message: { content: "" } }] }));
     await expect(mk(f).p.generateJson(req)).rejects.toMatchObject({ code: "BAD_OUTPUT", message: expect.stringMatching(/no content/) });
+  });
+});
+
+describe("OpenAiCompatProvider: truncated and reasoning replies", () => {
+  const SECRET_THOUGHT = "SECRET-THOUGHT-7781";
+  const qwen = (content: string, finish: string, reasoning = `Let me think. ${SECRET_THOUGHT}`) =>
+    json(200, {
+      choices: [{ index: 0, finish_reason: finish, message: { role: "assistant", content, refusal: null, reasoning } }],
+      usage: { prompt_tokens: 1517, completion_tokens: 761, total_tokens: 2278, neurons: 283 },
+    });
+
+  it("a reasoning model's normal reply (leading newlines, finish 'stop') is used; stats record finish_reason and reasoning", async () => {
+    const f = vi.fn().mockResolvedValue(qwen('\n\n{"score": 8}', "stop"));
+    const { p } = mk(f);
+    await expect(p.generateJson(req)).resolves.toEqual({ score: 8 });
+    expect(p.lastCall).toMatchObject({ finishReason: "stop", reasoning: true, maxTokens: MAX_OUTPUT_TOKENS, attempts: 1, firstReplyInvalid: false });
+    expect(body(f).max_tokens).toBe(MAX_OUTPUT_TOKENS);
+  });
+
+  it("finish_reason 'length' with unterminated JSON: the single retry is sent with a doubled budget (8192) and succeeds", async () => {
+    const f = vi.fn().mockResolvedValueOnce(qwen('{"score": ', "length")).mockResolvedValueOnce(qwen('{"score": 9}', "stop"));
+    const { p, sleep } = mk(f);
+    await expect(p.generateJson(req)).resolves.toEqual({ score: 9 });
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(body(f, 0).max_tokens).toBe(4096);
+    expect(body(f, 1).max_tokens).toBe(8192);
+    expect(MAX_OUTPUT_TOKENS_RETRY).toBe(8192);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(p.lastCall).toMatchObject({ attempts: 2, firstReplyInvalid: true, finishReason: "stop", maxTokens: 8192 });
+  });
+
+  it("truncated twice: the clear error in our own words (never the model's text), after exactly two calls", async () => {
+    const f = vi.fn().mockImplementation(async () => qwen(`{"score": "${SECRET_THOUGHT}`, "length"));
+    const { p } = mk(f);
+    const err = await p.generateJson(req).catch((e) => e);
+    expect(err).toBeInstanceOf(AiError);
+    expect(err).toMatchObject({ code: "BAD_OUTPUT", message: TRUNCATED_MESSAGE });
+    expect(err.message).not.toContain(SECRET_THOUGHT);
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(body(f, 1).max_tokens).toBe(8192);
+  });
+
+  it("empty content with a JSON object only inside reasoning: the reasoning is NOT used; clear error", async () => {
+    const f = vi.fn().mockImplementation(async () => qwen("", "stop", 'Thinking... the answer is {"score": 3} ' + SECRET_THOUGHT));
+    const { p } = mk(f);
+    const err = await p.generateJson(req).catch((e) => e);
+    expect(err).toMatchObject({ code: "BAD_OUTPUT", message: TRUNCATED_MESSAGE });
+    expect(err.message).not.toContain(SECRET_THOUGHT);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("reasoning_content (another server's field name) counts as reasoning too", async () => {
+    const f = vi.fn().mockImplementation(async () => json(200, { choices: [{ finish_reason: "stop", message: { content: "  ", reasoning_content: "hmm" } }] }));
+    await expect(mk(f).p.generateJson(req)).rejects.toMatchObject({ message: TRUNCATED_MESSAGE });
+  });
+
+  it("other unusable replies keep the generic wording", async () => {
+    const f = vi.fn().mockImplementation(async () => ok("no json here"));
+    await expect(mk(f).p.generateJson(req)).rejects.toMatchObject({ code: "BAD_OUTPUT", message: "Model reply contained no JSON object" });
+    const empty = vi.fn().mockImplementation(async () => ok(""));
+    await expect(mk(empty).p.generateJson(req)).rejects.toMatchObject({ message: expect.stringMatching(/returned no content/) });
+    // a fresh call starts again at the normal budget
+    const f2 = vi.fn().mockResolvedValueOnce(qwen("{", "length")).mockResolvedValueOnce(qwen('{"score": 1}', "stop")).mockResolvedValueOnce(qwen('{"score": 2}', "stop"));
+    const { p } = mk(f2);
+    await p.generateJson(req);
+    await p.generateJson(req);
+    expect(body(f2, 2).max_tokens).toBe(4096);
   });
 });
 

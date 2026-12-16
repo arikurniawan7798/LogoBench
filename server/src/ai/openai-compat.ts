@@ -6,6 +6,12 @@ import { isLoopbackHost, OPENAI_COMPAT_TIMEOUT_MS } from "../config.js";
 
 /** Explicit output budget: some servers default to very few tokens (Cloudflare: 256), which truncates the JSON. */
 export const MAX_OUTPUT_TOKENS = 4096;
+/** Budget for the single retry after a reply was cut off (reasoning models spend completion tokens thinking). */
+export const MAX_OUTPUT_TOKENS_RETRY = 8192;
+
+/** Our own wording for a reply that ended before the JSON did; never built from the model's text. */
+export const TRUNCATED_MESSAGE =
+  "The model's reply was cut off before the JSON finished (it spent its token budget thinking). Try again or pick a model that does not use extended reasoning.";
 const TEMPERATURE = 0.2;
 
 export type OpenAiCompatOpts = {
@@ -70,6 +76,8 @@ export class OpenAiCompatProvider implements Provider {
   private readonly baseUrl: string;
   private formatRejected = false;
   private answered?: AnsweredBy;
+  /** The current call's previous reply was cut off: the retry gets a larger output budget. */
+  private truncated = false;
 
   constructor(private opts: OpenAiCompatOpts) {
     this.model = (opts.model ?? "").trim();
@@ -102,6 +110,7 @@ export class OpenAiCompatProvider implements Provider {
 
   async generateJson<T>(req: GenerateRequest<T>): Promise<T> {
     this.answered = undefined;
+    this.truncated = false;
     const notReady = this.opts.ready ? await this.opts.ready() : this.defaultReady();
     if (notReady) throw notReady;
     const stats: CallStats = { attempts: 0, retries: 0, latencyMs: 0, firstReplyInvalid: false };
@@ -155,6 +164,8 @@ export class OpenAiCompatProvider implements Provider {
 
   private async request<T>(req: GenerateRequest<T>, hint: string | undefined, jsonObject: boolean, stats: CallStats): Promise<string> {
     const doFetch = this.opts.fetch ?? globalThis.fetch;
+    const maxTokens = this.truncated ? Math.min(MAX_OUTPUT_TOKENS_RETRY, MAX_OUTPUT_TOKENS * 2) : MAX_OUTPUT_TOKENS;
+    stats.maxTokens = maxTokens;
     const body = {
       ...(this.opts.endpoint ? {} : { model: this.model }),
       messages: [
@@ -167,7 +178,7 @@ export class OpenAiCompatProvider implements Provider {
           ],
         },
       ],
-      max_tokens: MAX_OUTPUT_TOKENS,
+      max_tokens: maxTokens,
       temperature: TEMPERATURE,
       ...(jsonObject ? { response_format: { type: "json_object" } } : {}),
     };
@@ -204,6 +215,15 @@ export class OpenAiCompatProvider implements Provider {
     const reply = extractReply(data);
     if (reply.usage) stats.usage = reply.usage;
     if (reply.model) stats.reportedModel = reply.model;
+    stats.finishReason = reply.finishReason;
+    stats.reasoning = reply.reasoning;
+    // Cut off by the token limit, or only "thinking" and no answer. The reasoning text is model-internal and is never
+    // parsed for JSON. The single retry (generateValidated) then gets a doubled output budget.
+    if (reply.finishReason === "length" || (!reply.text && reply.reasoning)) {
+      this.truncated = true;
+      stats.firstReplyInvalid = true;
+      throw new AiError("BAD_OUTPUT", TRUNCATED_MESSAGE);
+    }
     if (!reply.text) throw new AiError("BAD_OUTPUT", `${this.label} returned no content`);
     return reply.text;
   }
@@ -279,7 +299,13 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
  * ({result: {response | choices[0].text | choices[0].message.content, usage, model}, success}). Text may also be an
  * array of text parts, or (Cloudflare JSON mode) an already-parsed object.
  */
-export function extractReply(data: any): { text?: string; usage?: CallStats["usage"]; model?: string } {
+export function extractReply(data: any): {
+  text?: string;
+  usage?: CallStats["usage"];
+  model?: string;
+  finishReason?: string;
+  reasoning: boolean;
+} {
   const r = data?.result && typeof data.result === "object" ? data.result : data;
   const choice = (r?.choices ?? data?.choices)?.[0];
   let content: unknown = choice?.message?.content ?? choice?.text;
@@ -298,8 +324,15 @@ export function extractReply(data: any): { text?: string; usage?: CallStats["usa
       }
     : undefined;
   const model = typeof data?.model === "string" ? data.model : typeof r?.model === "string" ? r.model : undefined;
+  const msg = choice?.message;
+  const reasoning = [msg?.reasoning, msg?.reasoning_content, choice?.reasoning, r?.reasoning].some(
+    (v) => (typeof v === "string" && v.trim() !== "") || (Array.isArray(v) && v.length > 0),
+  );
+  const finish = choice?.finish_reason;
   return {
-    text: typeof content === "string" && content ? content : undefined,
+    text: typeof content === "string" && content.trim() ? content : undefined,
+    finishReason: typeof finish === "string" ? finish.slice(0, 40) : undefined,
+    reasoning,
     usage: usage && Object.values(usage).some((v) => v !== undefined) ? stripUndefined(usage) : undefined,
     model: model?.slice(0, 200),
   };
