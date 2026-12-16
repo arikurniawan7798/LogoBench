@@ -125,6 +125,31 @@ describe("web/public icons and links", () => {
   });
 });
 
+/* ---------- accent tokens follow the logo violet ---------- */
+
+describe("brand violet accent tokens", () => {
+  const css = readFileSync(join(WEB, "src/index.css"), "utf8");
+  const light = css.slice(css.indexOf(":root {"), css.indexOf("@variant dark"));
+  const dark = css.slice(css.indexOf("@variant dark"));
+  const token = (block: string, name: string) => block.match(new RegExp(`--lb-${name}:\\s*([^;]+);`))?.[1].trim();
+
+  it("uses the violet accent set in both themes (AA-checked values)", () => {
+    expect(token(light, "accent")).toBe("#6d28d9");
+    expect(token(light, "accent-hover")).toBe("#5b21b6");
+    expect(token(light, "accent-text")).toBe("#5b21b6");
+    expect(token(light, "accent-soft")).toBe("#f5f3ff");
+    expect(token(light, "ring")).toBe("#8b5cf6");
+    expect(token(dark, "accent")).toBe("#7c3aed");
+    expect(token(dark, "accent-hover")).toBe("#8450f2");
+    expect(token(dark, "accent-text")).toBe("#c4b5fd");
+    expect(token(dark, "ring")).toBe("#a78bfa");
+  });
+
+  it("leaves no old indigo accent behind", () => {
+    expect(css).not.toMatch(/#4f46e5|#5b54ea|#6366f1|#818cf8|99 102 241/i);
+  });
+});
+
 /* ---------- size budgets ---------- */
 
 const KB = 1024;
