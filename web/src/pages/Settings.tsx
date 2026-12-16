@@ -39,12 +39,20 @@ export const OPENAI_PRESETS = [
  * Cloudflare's catalog at request time and refuses models flagged as needing Workers Paid). The neuron figures come from
  * one small test image (384 px PNG, short reply) on the maintainer's free account: examples, not a promise for reviews.
  */
-const VERIFIED = "Verified with a small test image on the maintainer's free account on 2026-12-15, both endpoints:";
 export const CLOUDFLARE_CANDIDATES = [
-  { id: "@cf/mistralai/mistral-small-3.1-24b-instruct", note: `${VERIFIED} about 10 neurons per small test call.` },
-  { id: "@cf/meta/llama-4-scout-17b-16e-instruct", note: `${VERIFIED} about 22 neurons per small test call.` },
-  { id: "@cf/qwen/qwen3.8-27b", note: `${VERIFIED} about 70 to 100 neurons per small test call (7 to 10 times Mistral).` },
+  {
+    id: "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    note: "Recommended starting point (verified): 3 of 3 real reviews valid on the first try, about 55 to 75 neurons per review (mean 62, so roughly 160 reviews a day on the free allowance), measured on 2026-12-16 on the maintainer's free account.",
+  },
+  {
+    id: "@cf/meta/llama-4-scout-17b-16e-instruct",
+    note: "Verified with a tiny test image only (about 22 neurons for that tiny call); not yet measured on real reviews.",
+  },
   { id: "@cf/meta/llama-3.2-11b-vision-instruct", note: "Not yet tested." },
+  {
+    id: "@cf/qwen/qwen3.8-27b",
+    note: "Reasoning model, expensive: not recommended. About 283 neurons per real review (roughly 35 reviews a day on the free allowance), and its reply can be cut off while it is still thinking.",
+  },
 ] as const;
 
 const isOpenRouter = (url: string) => {
@@ -460,7 +468,10 @@ function CloudflareCard({ form, saved, set, highlighted }: CardProps) {
               </li>
             ))}
           </ul>
-          <p className="mt-2">Neuron figures are for one tiny test image, not a promise for real reviews.</p>
+          <p className="mt-2">
+            Figures are measurements on one account, not a promise: real logos cost more than tiny test images (about 2.5 to 7
+            times as much for 1 to 1.8 MB logos).
+          </p>
           <p className="mt-2">
             Before the first request LogoBench looks the model up in your Cloudflare catalogue and refuses models marked as needing
             Workers Paid. Image-to-text models such as LLaVA or Moondream only caption images and are not suitable for design review.

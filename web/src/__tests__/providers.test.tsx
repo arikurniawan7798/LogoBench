@@ -134,8 +134,8 @@ describe("Settings: providers", () => {
     expect(ids).toEqual([
       "@cf/mistralai/mistral-small-3.1-24b-instruct",
       "@cf/meta/llama-4-scout-17b-16e-instruct",
-      "@cf/qwen/qwen3.8-27b",
       "@cf/meta/llama-3.2-11b-vision-instruct",
+      "@cf/qwen/qwen3.8-27b",
     ]);
     expect(ids.join(" ")).not.toMatch(/kimi|llava|moondream|clef/i);
     mockFetch({ "GET /api/settings": () => ({ status: 200, body: settings }) });
@@ -144,9 +144,14 @@ describe("Settings: providers", () => {
     const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
     const field = within(cf).getByLabelText("Model id");
     expect(field).toHaveValue("");
-    expect(within(cf).getByText(/llama-3.2-11b-vision-instruct/, { selector: "button" }).nextElementSibling).toHaveTextContent("Not yet tested.");
-    expect(within(cf).getAllByText(/verified with a small test image on the maintainer.s free account on 2026-12-15/i)).toHaveLength(3);
-    expect(within(cf).getByText(/not a promise for real reviews/i)).toBeInTheDocument();
+    const noteOf = (id: RegExp) => within(cf).getByText(id, { selector: "button" }).nextElementSibling;
+    expect(noteOf(/mistral-small-3\.1/)).toHaveTextContent(/^Recommended starting point \(verified\)/);
+    expect(noteOf(/mistral-small-3\.1/)).toHaveTextContent(/3 of 3 real reviews.*55 to 75 neurons.*160 reviews a day/);
+    expect(noteOf(/llama-4-scout/)).toHaveTextContent(/verified with a tiny test image only/i);
+    expect(noteOf(/llama-3\.2-11b-vision/)).toHaveTextContent("Not yet tested.");
+    expect(noteOf(/qwen3\.8-27b/)).toHaveTextContent(/^Reasoning model, expensive: not recommended\..*283 neurons.*35 reviews a day.*cut off/);
+    expect(within(cf).getAllByText(/recommended starting point/i)).toHaveLength(1);
+    expect(within(cf).getByText(/real logos cost more than tiny test images/i)).toBeInTheDocument();
     expect(within(cf).queryByText(/clef/i)).toBeNull();
     await user.click(within(cf).getByRole("button", { name: `Use ${CLOUDFLARE_CANDIDATES[0].id}` }));
     expect(field).toHaveValue(CLOUDFLARE_CANDIDATES[0].id);
@@ -237,6 +242,16 @@ describe("AnsweredBy", () => {
     expect(await screen.findByTestId("answered-by")).toHaveTextContent("Answered by gemini");
     await user.click(screen.getByRole("button", { name: /re-run/i }));
     expect(await screen.findByText("@cf/a/b")).toBeInTheDocument();
+  });
+
+  it("the empty Review state names every provider kind and points to Settings", async () => {
+    mockFetch({ "GET /api/projects/p1/review": () => ({ status: 404, body: { error: "none" } }) });
+    render(<ReviewTab projectId="p1" />);
+    const note = await screen.findByText(/needs an ai provider set up in/i);
+    expect(note).toHaveTextContent(
+      "Needs an AI provider set up in Settings: Gemini, Cloudflare Workers AI or another free OpenAI-compatible provider (with its key in the server’s .env), or a local Ollama model.",
+    );
+    expect(within(note).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "#/settings");
   });
 
   it("old cached reviews without attribution show no badge", async () => {

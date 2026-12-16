@@ -94,7 +94,8 @@ export default function ReviewTab({ projectId }: { projectId: string }) {
           </p>
           {!locked && (
             <p className="mt-2 text-[0.8125rem] text-fg-subtle">
-              Needs an AI provider: a Gemini key, another free provider or a local Ollama model (<a href={href.settings()}>Settings</a>).
+              Needs an AI provider set up in <a href={href.settings()}>Settings</a>: Gemini, Cloudflare Workers AI or another free
+              OpenAI-compatible provider (with its key in the server&rsquo;s <code>.env</code>), or a local Ollama model.
               Colors, mockups and exports work without one.
             </p>
           )}

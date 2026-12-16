@@ -231,7 +231,7 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 - **Resilience**: pages and tabs are code-split and load behind skeletons shaped like the content; a route-level error
   boundary shows a friendly fallback instead of a blank page; when the server stops answering, one banner says so and
   retries on its own instead of a toast per failed request.
-- **Tests**: 799 (666 server, 133 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
+- **Tests**: 806 (672 server, 134 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
   downloads both zips over the real HTTP stack with a fake provider and a fake font server, so the suite needs no network.
 - **A Windows test-runner crash, worked around**: on the Windows development machine (Node 24), a process opening many
   loopback TCP connections occasionally died with a native fast-fail (exit code `0xC0000409`, no JS error), roughly once
@@ -368,16 +368,18 @@ providers.
   (`http://` only for `localhost`, `127.0.0.0/8` or `[::1]`) and may not contain a user name, password or query string.
   On OpenRouter only model ids ending in `:free` are accepted. Make sure the model accepts images.
 - **Cloudflare Workers AI.** There is no default model: paste an exact id from Cloudflare's catalogue. Candidates to
-  test (examples only; LogoBench cannot know which models are free on your plan, so verify before use). The first
-  three were checked on 2026-12-15 with one small test image (a 384 px PNG, short reply) on the maintainer's free
-  account, on both endpoints; the neuron figures are for that tiny call, not a promise for real reviews:
+  test (examples only; LogoBench cannot know which models are free on your plan, so verify before use). Measured on
+  the maintainer's free account; the figures are examples, not a promise:
 
   | Model | Status |
   |---|---|
-  | `@cf/mistralai/mistral-small-3.1-24b-instruct` | verified; about 10 neurons per small test call (wraps its JSON in a code fence, which LogoBench handles) |
-  | `@cf/meta/llama-4-scout-17b-16e-instruct` | verified; about 22 neurons per small test call |
-  | `@cf/qwen/qwen3.8-27b` | verified; about 70 to 100 neurons per small test call (7 to 10 times Mistral) |
+  | `@cf/mistralai/mistral-small-3.1-24b-instruct` | **recommended starting point (verified)**: 3 of 3 real reviews valid on the first try, 55.5 to 75 neurons per real review (mean 62.3, so about 160 reviews a day on the free allowance), measured 2026-12-16; wraps its JSON in a code fence, which LogoBench handles |
+  | `@cf/meta/llama-4-scout-17b-16e-instruct` | verified with a tiny test image only (about 22 neurons for that call, 2026-12-15) |
   | `@cf/meta/llama-3.2-11b-vision-instruct` | not yet tested |
+  | `@cf/qwen/qwen3.8-27b` | **reasoning model, expensive: not recommended.** About 283 neurons per real review (prompt 1,517 + completion 761 tokens, measured 2026-12-16), so about 35 reviews a day, and the reply can be cut off while it is still thinking (LogoBench then says so and retries once with a larger budget) |
+
+  Tiny-image probes understate the real cost: reviewing real logos of 1 to 1.8 MB cost about 2.5 to 7 times as many
+  neurons as a 384 px test image. `npm run bench:provider` measures your own logos.
 
   Image-to-text models (LLaVA, Moondream) only caption images and are not suitable for design review; models with a
   different input schema (not chat messages) are reported as "This model does not accept chat/image requests like
