@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logobench-dark.png">
+    <img src="docs/brand/logobench-light.png" alt="LogoBench" width="420">
+  </picture>
+</p>
+
 # LogoBench
 
 **A local-first workbench for logo designers: upload a logo, get a structured AI critique, and turn it into a small,
