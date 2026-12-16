@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import Settings, { CLOUDFLARE_CANDIDATES, OPENAI_PRESETS, openRouterProblem } from "../pages/Settings";
+import Settings, { CLOUDFLARE_CANDIDATES, OPENAI_PRESETS, OPENROUTER_MODELS, openRouterProblem } from "../pages/Settings";
 import ReviewTab from "../pages/ReviewTab";
 import ErrorBanner from "../components/ErrorBanner";
 import AnsweredBy from "../components/AnsweredBy";
@@ -99,32 +99,122 @@ describe("Settings: providers", () => {
     expect(within(oa).getByText(/OPENAI_COMPAT_API_KEY=…/)).toBeInTheDocument();
   });
 
-  it("a preset fills the base URL; OpenRouter models must end in :free", async () => {
+  it("the OpenRouter (free models) preset fills the base URL and offers a free-model menu; Save sends the exact id", async () => {
     const put = vi.fn();
     mockFetch({
-      "GET /api/settings": () => ({ status: 200, body: settings }),
+      "GET /api/settings": () => ({ status: 200, body: { ...settings, provider: "openai-compatible" } }),
       "PUT /api/settings": (init) => {
-        put(JSON.parse(String(init?.body)));
-        return { status: 200, body: { ...settings, ...JSON.parse(String(init?.body)) } };
+        const b = JSON.parse(String(init?.body));
+        put(b);
+        return { status: 200, body: { ...settings, ...b } };
       },
     });
     const user = userEvent.setup();
     render(<Settings />);
     const oa = await screen.findByRole("group", { name: "OpenAI-compatible" });
+    const presets = valuesOf(await openMenu(user, within(oa).getByRole("combobox", { name: "Preset" })));
+    expect(presets).toEqual(["", "openrouter", "mistral", "groq", "local"]);
+    expect(screen.getByRole("option", { name: /^OpenRouter \(free models\)/ })).toBeInTheDocument();
     await pick(user, within(oa).getByRole("combobox", { name: "Preset" }), "openrouter");
     expect(within(oa).getByLabelText("Base URL")).toHaveValue(OPENAI_PRESETS[0].url);
-    const model = within(oa).getByLabelText("Model id");
-    await user.type(model, "meta-llama/llama-4-scout");
-    expect(model).toHaveAccessibleDescription(/only openrouter models ending in :free are allowed/i);
+    // a model menu instead of a free-text id
+    expect(within(oa).queryByLabelText("Model id")).toBeNull();
+    const combo = within(oa).getByRole("combobox", { name: "Model" });
+    expect(combo).toHaveTextContent("Choose a free model");
+    const listbox = await openMenu(user, combo);
+    const groups = within(listbox)
+      .getAllByRole("group")
+      .map((g) => [g.getAttribute("aria-label"), within(g).getAllByRole("option").map((o) => [o.getAttribute("data-value"), o.textContent])]);
+    expect(groups).toEqual([
+      ["Recommended", [["meta/muse-ember-1.1:free", "Meta Muse Ember 1.1verified · fast · free"]]],
+      [
+        "Other free image-capable models",
+        [
+          ["nvidia/nemotron-3.5-super-vl:free", "NVIDIA Nemotron 3.5 Super VLverified · slow (~25 s) · thinks a lot"],
+          ["google/gemma-4-31b-it:free", "Google Gemma 4 31Brate-limited upstream when tested (429), may work at other times"],
+          ["google/gemma-4-26b-a4b-it:free", "Google Gemma 4 26Brate-limited upstream when tested (429), may work at other times"],
+          ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "NVIDIA Nemotron 3 Nano Omni (reasoning)not yet tested"],
+        ],
+      ],
+      [null, [["__other__", "Other model id…Only ids ending in :free"]]],
+    ]);
+    // every listed id is a ':free' id; the unpredictable router id is not offered
+    expect(OPENROUTER_MODELS.every((m) => m.id.endsWith(":free"))).toBe(true);
+    expect(listbox.innerHTML).not.toContain("openrouter/free");
+    await user.keyboard("{Escape}");
+    // empty model blocks Save
     await user.click(screen.getByRole("button", { name: /save settings/i }));
     expect(put).not.toHaveBeenCalled();
-    await user.type(model, ":free");
-    expect(model).not.toHaveAttribute("aria-invalid", "true");
+    await pick(user, combo, "meta/muse-ember-1.1:free");
+    expect(combo).toHaveTextContent("Meta Muse Ember 1.1");
+    expect(within(oa).getByText("verified · fast · free.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /save settings/i }));
     expect(put).toHaveBeenCalledTimes(1);
     const sent = put.mock.calls[0][0];
-    expect(sent).toMatchObject({ openaiBaseUrl: "https://openrouter.ai/api/v1", openaiModel: "meta-llama/llama-4-scout:free" });
+    expect(sent).toMatchObject({ openaiBaseUrl: "https://openrouter.ai/api/v1", openaiModel: "meta/muse-ember-1.1:free" });
     expect(Object.keys(sent).some((k) => /key|token|account/i.test(k))).toBe(false);
+  });
+
+  it("OpenRouter 'Other model id…' only accepts ids ending in :free", async () => {
+    const put = vi.fn();
+    mockFetch({
+      "GET /api/settings": () => ({ status: 200, body: { ...settings, provider: "openai-compatible", openaiBaseUrl: "https://openrouter.ai/api/v1" } }),
+      "PUT /api/settings": (init) => {
+        const b = JSON.parse(String(init?.body));
+        put(b);
+        return { status: 200, body: { ...settings, ...b } };
+      },
+    });
+    const user = userEvent.setup();
+    render(<Settings />);
+    const oa = await screen.findByRole("group", { name: "OpenAI-compatible" });
+    await pick(user, within(oa).getByRole("combobox", { name: "Model" }), "__other__");
+    const model = within(oa).getByLabelText("Model id");
+    await user.type(model, "openrouter/free");
+    expect(model).toHaveAccessibleDescription(/only openrouter models ending in :free are allowed/i);
+    await user.click(screen.getByRole("button", { name: /save settings/i }));
+    expect(put).not.toHaveBeenCalled();
+    await user.clear(model);
+    await user.type(model, "vendor/vision:free");
+    expect(model).not.toHaveAttribute("aria-invalid", "true");
+    await user.click(screen.getByRole("button", { name: /save settings/i }));
+    expect(put.mock.calls[0][0].openaiModel).toBe("vendor/vision:free");
+  });
+
+  it("a saved non-free id on OpenRouter shows the field with its error; switching to the preset clears a non-free id", async () => {
+    mockFetch({
+      "GET /api/settings": () => ({ status: 200, body: { ...settings, openaiBaseUrl: "https://openrouter.ai/api/v1", openaiModel: "openai/gpt-5" } }),
+    });
+    const user = userEvent.setup();
+    const { unmount } = render(<Settings />);
+    let oa = await screen.findByRole("group", { name: "OpenAI-compatible" });
+    expect(within(oa).getByRole("combobox", { name: "Model" })).toHaveTextContent("Other model id…");
+    expect(within(oa).getByLabelText("Model id")).toHaveAccessibleDescription(/only openrouter models ending in :free/i);
+    unmount();
+    mockFetch({ "GET /api/settings": () => ({ status: 200, body: { ...settings, openaiBaseUrl: "https://api.mistral.ai/v1", openaiModel: "mistral-small-latest" } }) });
+    render(<Settings />);
+    oa = await screen.findByRole("group", { name: "OpenAI-compatible" });
+    expect(within(oa).getByLabelText("Model id")).toHaveValue("mistral-small-latest");
+    await pick(user, within(oa).getByRole("combobox", { name: "Preset" }), "openrouter");
+    expect(within(oa).queryByLabelText("Model id")).toBeNull();
+    expect(within(oa).getByRole("combobox", { name: "Model" })).toHaveTextContent("Choose a free model");
+  });
+
+  it("OpenRouter copy: free-only statement, limits and privacy; other hosts keep the generic warning", async () => {
+    mockFetch({ "GET /api/settings": () => ({ status: 200, body: { ...settings, openaiBaseUrl: "https://openrouter.ai/api/v1" } }) });
+    const { unmount } = render(<Settings />);
+    const oa = await screen.findByRole("group", { name: "OpenAI-compatible" });
+    expect(within(oa).getByText(/every price for the model is 0 and that it accepts images/)).toBeInTheDocument();
+    expect(within(oa).getByText(/never adds credits or paid models/)).toBeInTheDocument();
+    expect(within(oa).getByText(/low daily limits.*check openrouter.s current limits/i)).toBeInTheDocument();
+    expect(within(oa).getByText(/third-party providers that log prompts and images.*do not send confidential client logos/i)).toBeInTheDocument();
+    expect(within(oa).queryByText(/cannot tell whether this model or plan is free/)).toBeNull();
+    unmount();
+    mockFetch({ "GET /api/settings": () => ({ status: 200, body: { ...settings, openaiBaseUrl: "https://api.groq.com/openai/v1" } }) });
+    render(<Settings />);
+    const other = await screen.findByRole("group", { name: "OpenAI-compatible" });
+    expect(within(other).getByText(/cannot tell whether this model or plan is free/)).toBeInTheDocument();
+    expect(within(other).queryByRole("combobox", { name: "Model" })).toBeNull();
   });
 
   it("shows the free-only and model-input warnings, the Cloudflare allowance note and privacy notes", async () => {
@@ -352,6 +442,10 @@ describe("AnsweredBy", () => {
   it("renders provider and model as plain text, nothing without a provider", () => {
     const { container, rerender } = render(<AnsweredBy provider="cloudflare" model="@cf/meta/llama-3.1-8b-fast-v2" />);
     expect(screen.getByTestId("answered-by")).toHaveTextContent("Answered by cloudflare · model @cf/meta/llama-3.1-8b-fast-v2");
+    rerender(<AnsweredBy provider="openai-compatible (openrouter.ai)" model="meta/muse-ember-1.1:free via Meta" />);
+    expect(screen.getByTestId("answered-by")).toHaveTextContent(
+      "Answered by openai-compatible (openrouter.ai) · model meta/muse-ember-1.1:free via Meta",
+    );
     rerender(<AnsweredBy provider={undefined} model="x" />);
     expect(container).toBeEmptyDOMElement();
     rerender(<AnsweredBy provider="<b>x</b>" />);

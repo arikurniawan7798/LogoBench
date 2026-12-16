@@ -28,7 +28,7 @@ export const PROVIDER_NAMES: Record<Provider, string> = {
 
 /** Base URL presets for the OpenAI-compatible provider: picking one only fills the field. Examples, not endorsements. */
 export const OPENAI_PRESETS = [
-  { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "vendor/model:free" },
+  { id: "openrouter", name: "OpenRouter (free models)", url: "https://openrouter.ai/api/v1", model: "vendor/model:free" },
   { id: "mistral", name: "Mistral", url: "https://api.mistral.ai/v1", model: "a Mistral vision model id" },
   { id: "groq", name: "Groq", url: "https://api.groq.com/openai/v1", model: "a Groq vision model id" },
   { id: "local", name: "Local server (LM Studio, llama.cpp)", url: "http://127.0.0.1:1234/v1", model: "the model loaded locally" },
@@ -75,6 +75,24 @@ export const CLOUDFLARE_CANDIDATES = [
     note: "Reasoning model, expensive: not recommended. About 283 neurons per real review (roughly 35 reviews a day on the free allowance), and its reply can be cut off while it is still thinking.",
   },
 ] as const;
+
+/**
+ * OpenRouter free models with image input offered in the dropdown (checked on 2026-12-16 with a free-tier key and a tiny
+ * test image). The router id "openrouter/free" is deliberately absent (unpredictable, and refused by the ":free" rule).
+ * The server re-checks every model against OpenRouter's catalogue (all prices 0, image input) before the first request.
+ */
+export const OPENROUTER_GROUPS = [
+  { id: "recommended", label: "Recommended" },
+  { id: "other", label: "Other free image-capable models" },
+] as const;
+export const OPENROUTER_MODELS = [
+  { id: "meta/muse-ember-1.1:free", name: "Meta Muse Ember 1.1", group: "recommended", short: "verified · fast · free" },
+  { id: "nvidia/nemotron-3.5-super-vl:free", name: "NVIDIA Nemotron 3.5 Super VL", group: "other", short: "verified · slow (~25 s) · thinks a lot" },
+  { id: "google/gemma-4-31b-it:free", name: "Google Gemma 4 31B", group: "other", short: "rate-limited upstream when tested (429), may work at other times" },
+  { id: "google/gemma-4-26b-a4b-it:free", name: "Google Gemma 4 26B", group: "other", short: "rate-limited upstream when tested (429), may work at other times" },
+  { id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", name: "NVIDIA Nemotron 3 Nano Omni (reasoning)", group: "other", short: "not yet tested" },
+] as const;
+const isListedOpenRouterModel = (id: string) => OPENROUTER_MODELS.some((m) => m.id === id);
 
 /** Select value for "Other model id…" (never a valid model id, so it can never be saved). */
 export const OTHER_MODEL = "__other__";
@@ -365,6 +383,12 @@ function OpenAiCard({ form, saved, set, problem, highlighted }: CardProps & { pr
   const needed = form.provider === "openai-compatible" || form.backupProvider === "openai-compatible";
   const preset = OPENAI_PRESETS.find((p) => p.url === form.openaiBaseUrl);
   const local = LOCAL_URL_RE.test(form.openaiBaseUrl);
+  const or = isOpenRouter(form.openaiBaseUrl);
+  const orChosen = OPENROUTER_MODELS.find((m) => m.id === form.openaiModel);
+  // "Other model id…" on OpenRouter: chosen explicitly, or any saved id that is not in the list (so a problem with it
+  // is always visible next to the field).
+  const [orOtherPicked, setOrOtherPicked] = useState(false);
+  const orOther = or && (orOtherPicked || (form.openaiModel !== "" && !isListedOpenRouterModel(form.openaiModel)));
   return (
     <Card as="fieldset" className={cn("min-w-0", highlighted && "border-accent-line")}>
       <legend className="sr-only">OpenAI-compatible</legend>
@@ -381,7 +405,10 @@ function OpenAiCard({ form, saved, set, problem, highlighted }: CardProps & { pr
           value={preset?.id ?? ""}
           onChange={(v) => {
             const p = OPENAI_PRESETS.find((x) => x.id === v);
-            if (p) set("openaiBaseUrl", p.url);
+            if (!p) return;
+            set("openaiBaseUrl", p.url);
+            // Only free models on OpenRouter: drop a model id that could never be used there.
+            if (p.id === "openrouter" && form.openaiModel && !form.openaiModel.trim().endsWith(":free")) set("openaiModel", "");
           }}
           showDescription={false}
           hint="Examples only: picking one fills in the base URL."
@@ -402,23 +429,72 @@ function OpenAiCard({ form, saved, set, problem, highlighted }: CardProps & { pr
           spellCheck={false}
           hint="https:// only (http:// is fine for localhost). Never put a key in the URL."
         />
-        <Input
-          id="openai-model"
-          label="Model id"
-          type="text"
-          required={needed}
-          placeholder={preset?.model ?? "model id from the provider's catalogue"}
-          className="font-mono"
-          value={form.openaiModel}
-          onChange={(e) => set("openaiModel", e.target.value)}
-          spellCheck={false}
-          error={problem ?? undefined}
-          hint={
-            isOpenRouter(form.openaiBaseUrl)
-              ? "OpenRouter: only free models, whose ids end in :free, are allowed. Make sure the chosen model supports image input."
-              : "Make sure the chosen model supports image input."
-          }
-        />
+        {or && (
+          <SelectMenu
+            id="openai-model-select"
+            label="Model"
+            required={needed}
+            value={orOther ? OTHER_MODEL : (orChosen?.id ?? "")}
+            placeholder="Choose a free model"
+            describedBy="openai-model-note"
+            onChange={(v) => {
+              if (v === OTHER_MODEL) {
+                setOrOtherPicked(true);
+                return;
+              }
+              setOrOtherPicked(false);
+              set("openaiModel", v);
+            }}
+            groups={[
+              ...OPENROUTER_GROUPS.map((g) => ({
+                id: g.id,
+                label: g.label,
+                options: OPENROUTER_MODELS.filter((m) => m.group === g.id).map((m) => ({ value: m.id, label: m.name, description: m.short })),
+              })),
+              {
+                id: "other-id",
+                divider: true,
+                options: [{ value: OTHER_MODEL, label: "Other model id…", description: "Only ids ending in :free" }],
+              },
+            ]}
+          />
+        )}
+        {(!or || orOther) && (
+          <Input
+            id="openai-model"
+            label="Model id"
+            type="text"
+            required={needed}
+            placeholder={or ? "vendor/model:free" : (preset?.model ?? "model id from the provider's catalogue")}
+            className="font-mono"
+            value={form.openaiModel}
+            onChange={(e) => set("openaiModel", e.target.value)}
+            spellCheck={false}
+            error={problem ?? undefined}
+            hint={
+              or
+                ? "OpenRouter: only free models, whose ids end in :free, are allowed. Make sure the chosen model supports image input."
+                : "Make sure the chosen model supports image input."
+            }
+          />
+        )}
+        {or && (
+          <div id="openai-model-note" className="rounded-lg border border-line p-3.5 text-[0.8125rem] leading-6 text-fg-muted">
+            {orChosen && !orOther ? (
+              <>
+                <p className="break-all font-mono text-[0.75rem] text-fg">{orChosen.id}</p>
+                <p className="mt-1">{orChosen.short}.</p>
+              </>
+            ) : (
+              <p>{orOther ? "A model you chose yourself: LogoBench has not tested it." : "Pick a free model. Meta Muse Ember 1.1 is the recommended starting point."}</p>
+            )}
+            <p className="mt-2">
+              Checked on 2026-12-16 with a free-tier key and a tiny test image; free models come and go, so this list is examples only.
+              OpenRouter&rsquo;s free models are shared and limited: accounts without credits have low daily limits, and popular free
+              models are often rate-limited upstream. Check OpenRouter&rsquo;s current limits.
+            </p>
+          </div>
+        )}
         <KeyStatus
           ok={saved.hasOpenaiKey || local}
           yes={saved.hasOpenaiKey ? "API key configured on the server" : "Local server: no key needed"}
@@ -428,16 +504,34 @@ function OpenAiCard({ form, saved, set, problem, highlighted }: CardProps & { pr
           Put the key in <code>.env</code> as <code>OPENAI_COMPAT_API_KEY=…</code> and restart the server. Switching to another
           provider means swapping both the key in <code>.env</code> and the base URL here.
         </EnvNote>
-        <Callout tone="warn">
-          <p className="text-fg-muted">
-            LogoBench cannot tell whether this model or plan is free. Use only models and plans you have confirmed are free; paid usage
-            is billed by the provider, not by LogoBench.
-          </p>
-        </Callout>
-        <PrivacyNote>
-          Free tiers of some providers (for example Mistral&rsquo;s Experiment plan) may use requests to improve their models; check each
-          provider&rsquo;s current terms.
-        </PrivacyNote>
+        {or ? (
+          <Callout tone="info" title="Free models only">
+            <p className="text-fg-muted">
+              On OpenRouter LogoBench only uses model ids ending in <code>:free</code>, and before the first request it checks
+              OpenRouter&rsquo;s public catalogue that every price for the model is 0 and that it accepts images; anything else is
+              refused. LogoBench never adds credits or paid models.
+            </p>
+          </Callout>
+        ) : (
+          <Callout tone="warn">
+            <p className="text-fg-muted">
+              LogoBench cannot tell whether this model or plan is free. Use only models and plans you have confirmed are free; paid usage
+              is billed by the provider, not by LogoBench.
+            </p>
+          </Callout>
+        )}
+        {or ? (
+          <PrivacyNote>
+            Free models may be served by third-party providers that log prompts and images and may use them to improve their models.
+            Do not send confidential client logos through free tiers: use a paid tier with data controls, a provider with zero data
+            retention, or Ollama. Check OpenRouter&rsquo;s and each provider&rsquo;s current terms.
+          </PrivacyNote>
+        ) : (
+          <PrivacyNote>
+            Free tiers of some providers (for example Mistral&rsquo;s Experiment plan) may use requests to improve their models; check
+            each provider&rsquo;s current terms.
+          </PrivacyNote>
+        )}
       </div>
     </Card>
   );
