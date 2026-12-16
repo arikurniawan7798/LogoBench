@@ -29,7 +29,7 @@ export type GenerateRequest<T> = {
 };
 
 /** Which provider (and configured model) answered a call; reportedModel is the model name the server itself reported. */
-export type AnsweredBy = { name: string; model: string; reportedModel?: string };
+export type AnsweredBy = { name: string; model: string; reportedModel?: string; via?: string };
 
 /** Per-call measurements (OpenAI-compatible and Cloudflare adapters): used by the bench script and attribution. */
 export type CallStats = {
@@ -47,6 +47,8 @@ export type CallStats = {
   reasoning?: boolean;
   /** max_tokens sent with the last request. */
   maxTokens?: number;
+  /** The upstream that served the reply, when a router reports it (OpenRouter's top-level `provider`, e.g. "Meta"). */
+  upstreamProvider?: string;
 };
 
 export interface Provider {
@@ -68,11 +70,11 @@ export function answeredByOf(provider: Provider): AnsweredBy {
 export type Attribution = { provider: string; model: string };
 export function attributionOf(provider: Provider): Attribution {
   const by = answeredByOf(provider);
-  return { provider: by.name, model: by.reportedModel || by.model };
+  return { provider: by.name, model: shownModel(by) };
 }
 
 /** The model name to show for an answer: what the server reported when known, else the configured one. */
-export const shownModel = (a: AnsweredBy): string => a.reportedModel || a.model;
+export const shownModel = (a: AnsweredBy): string => `${a.reportedModel || a.model}${a.via ? ` via ${a.via}` : ""}`;
 
 export const PROVIDER_IDS = ["gemini", "ollama", "openai-compatible", "cloudflare"] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];

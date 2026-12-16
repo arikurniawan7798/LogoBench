@@ -1,7 +1,8 @@
 import { AiError, type AnsweredBy, type CallStats, type GenerateRequest, type Provider } from "./provider.js";
 import { generateValidated, withBackoff, withHint } from "./structured.js";
 import { classifyHttpError, nextUtcMidnight, parseRetryAfter, untilText, type ErrorFacts, type ErrorKind } from "./classify.js";
-import { freeModelProblem, jsonModeKnown, validateBaseUrl } from "./baseurl.js";
+import { freeModelProblem, isOpenRouter, jsonModeKnown, validateBaseUrl } from "./baseurl.js";
+import { openRouterCatalog, OR_PAID_MESSAGE, OR_RATE_LIMITED, type OpenRouterCatalog } from "./openrouter.js";
 import { isLoopbackHost, OPENAI_COMPAT_TIMEOUT_MS } from "../config.js";
 
 /** Explicit output budget: some servers default to very few tokens (Cloudflare: 256), which truncates the JSON. */
@@ -39,6 +40,8 @@ export type OpenAiCompatOpts = {
   paidMessage?: string;
   /** Checked before any network activity; an AiError (NO_KEY, BAD_MODEL...) stops the call. Default: generic checks. */
   ready?: () => AiError | undefined | Promise<AiError | undefined>;
+  /** OpenRouter free-model catalogue (default: the process-wide one). Only consulted for an OpenRouter base URL. */
+  openRouterCatalog?: OpenRouterCatalog;
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
@@ -74,6 +77,8 @@ export class OpenAiCompatProvider implements Provider {
   lastCall?: CallStats;
   private readonly label: string;
   private readonly baseUrl: string;
+  /** The base URL is OpenRouter: catalogue guard, its own messages, an X-Title header. */
+  private readonly openRouter: boolean;
   private formatRejected = false;
   private answered?: AnsweredBy;
   /** The current call's previous reply was cut off: the retry gets a larger output budget. */
@@ -86,6 +91,7 @@ export class OpenAiCompatProvider implements Provider {
     const host = hostOf(this.baseUrl);
     this.name = opts.name ?? (host ? `openai-compatible (${host})` : "openai-compatible");
     this.label = opts.label ?? (host || "The OpenAI-compatible provider");
+    this.openRouter = Boolean(this.baseUrl) && !opts.endpoint && isOpenRouter(this.baseUrl);
   }
 
   answeredBy(): AnsweredBy | undefined {
@@ -93,7 +99,7 @@ export class OpenAiCompatProvider implements Provider {
   }
 
   /** Generic readiness: a valid base URL, a model, a key for remote hosts, and the OpenRouter ":free" rule. */
-  private defaultReady(): AiError | undefined {
+  private async defaultReady(): Promise<AiError | undefined> {
     const checked = validateBaseUrl(this.opts.baseUrl ?? "");
     if (!checked.ok) {
       return new AiError("NO_KEY", `The OpenAI-compatible provider needs a valid base URL in Settings (${checked.error}).`);
@@ -105,13 +111,20 @@ export class OpenAiCompatProvider implements Provider {
     if (!this.opts.apiKey && !isLoopbackHost(new URL(checked.url).hostname)) {
       return new AiError("NO_KEY", "The OpenAI-compatible provider needs OPENAI_COMPAT_API_KEY in .env (then restart the server).");
     }
+    if (this.openRouter) {
+      return (this.opts.openRouterCatalog ?? openRouterCatalog).check({
+        model: this.model,
+        fetch: this.opts.fetch ?? globalThis.fetch,
+        now: () => this.now(),
+      });
+    }
     return undefined;
   }
 
   async generateJson<T>(req: GenerateRequest<T>): Promise<T> {
     this.answered = undefined;
     this.truncated = false;
-    const notReady = this.opts.ready ? await this.opts.ready() : this.defaultReady();
+    const notReady = this.opts.ready ? await this.opts.ready() : await this.defaultReady();
     if (notReady) throw notReady;
     const stats: CallStats = { attempts: 0, retries: 0, latencyMs: 0, firstReplyInvalid: false };
     this.lastCall = stats;
@@ -125,7 +138,12 @@ export class OpenAiCompatProvider implements Provider {
           sleep: this.opts.sleep,
         });
       }, req.schema);
-      this.answered = { name: this.name, model: this.model, ...(stats.reportedModel ? { reportedModel: stats.reportedModel } : {}) };
+      this.answered = {
+        name: this.name,
+        model: this.model,
+        ...(stats.reportedModel ? { reportedModel: stats.reportedModel } : {}),
+        ...(stats.upstreamProvider ? { via: stats.upstreamProvider } : {}),
+      };
       return out;
     } finally {
       stats.retries = Math.max(0, stats.attempts - 1);
@@ -182,7 +200,12 @@ export class OpenAiCompatProvider implements Provider {
       temperature: TEMPERATURE,
       ...(jsonObject ? { response_format: { type: "json_object" } } : {}),
     };
-    const headers: Record<string, string> = { ...(this.opts.headers ?? {}), "content-type": "application/json" };
+    const headers: Record<string, string> = {
+      ...(this.opts.headers ?? {}),
+      // OpenRouter's optional app attribution (no Referer is sent).
+      ...(this.openRouter ? { "x-title": "LogoBench" } : {}),
+      "content-type": "application/json",
+    };
     if (this.opts.apiKey) headers.authorization = `Bearer ${this.opts.apiKey}`;
     stats.attempts++;
     let res: Response;
@@ -215,6 +238,7 @@ export class OpenAiCompatProvider implements Provider {
     const reply = extractReply(data);
     if (reply.usage) stats.usage = reply.usage;
     if (reply.model) stats.reportedModel = reply.model;
+    if (reply.provider) stats.upstreamProvider = reply.provider;
     stats.finishReason = reply.finishReason;
     stats.reasoning = reply.reasoning;
     // Cut off by the token limit, or only "thinking" and no answer. The reasoning text is model-internal and is never
@@ -242,9 +266,9 @@ export class OpenAiCompatProvider implements Provider {
         });
       }
       case "PAID_MODEL":
-        return new AiError("BAD_MODEL", this.opts.paidMessage ?? GENERIC_PAID_MESSAGE);
+        return new AiError("BAD_MODEL", this.opts.paidMessage ?? (this.openRouter ? OR_PAID_MESSAGE : GENERIC_PAID_MESSAGE));
       case "RATE_LIMIT":
-        return new AiError("RATE_LIMIT", `${this.label} rate limit reached`, {
+        return new AiError("RATE_LIMIT", this.openRouter ? OR_RATE_LIMITED : `${this.label} rate limit reached`, {
           retryAfterSec: parseRetryAfter(res.headers.get("retry-after"), this.now()),
         });
       case "BAD_KEY":
@@ -305,6 +329,7 @@ export function extractReply(data: any): {
   model?: string;
   finishReason?: string;
   reasoning: boolean;
+  provider?: string;
 } {
   const r = data?.result && typeof data.result === "object" ? data.result : data;
   const choice = (r?.choices ?? data?.choices)?.[0];
@@ -325,7 +350,7 @@ export function extractReply(data: any): {
     : undefined;
   const model = typeof data?.model === "string" ? data.model : typeof r?.model === "string" ? r.model : undefined;
   const msg = choice?.message;
-  const reasoning = [msg?.reasoning, msg?.reasoning_content, choice?.reasoning, r?.reasoning].some(
+  const reasoning = [msg?.reasoning, msg?.reasoning_content, msg?.reasoning_details, choice?.reasoning, r?.reasoning].some(
     (v) => (typeof v === "string" && v.trim() !== "") || (Array.isArray(v) && v.length > 0),
   );
   const finish = choice?.finish_reason;
@@ -333,9 +358,17 @@ export function extractReply(data: any): {
     text: typeof content === "string" && content.trim() ? content : undefined,
     finishReason: typeof finish === "string" ? finish.slice(0, 40) : undefined,
     reasoning,
+    provider: cleanName(data?.provider),
     usage: usage && Object.values(usage).some((v) => v !== undefined) ? stripUndefined(usage) : undefined,
     model: model?.slice(0, 200),
   };
+}
+
+/** A short display name from the reply (e.g. OpenRouter's upstream "Meta"), or undefined. Never long or multi-line. */
+function cleanName(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const s = v.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return s && s.length <= 60 ? s : undefined;
 }
 
 function stripUndefined<T extends Record<string, unknown>>(o: T): T {

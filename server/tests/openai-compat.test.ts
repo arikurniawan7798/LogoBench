@@ -84,8 +84,7 @@ describe("OpenAiCompatProvider request", () => {
     const paid = mk(f, { baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-5" }).p;
     await expect(paid.generateJson(req)).rejects.toMatchObject({ code: "BAD_MODEL", message: OPENROUTER_FREE_ONLY });
     expect(f).not.toHaveBeenCalled();
-    const free = mk(f, { baseUrl: "https://openrouter.ai/api/v1", model: "google/gemma-3-27b-it:free" }).p;
-    await expect(free.generateJson(req)).resolves.toEqual({ score: 2 });
+    // (the catalogue guard for ':free' ids is covered in openrouter.test.ts)
   });
 });
 

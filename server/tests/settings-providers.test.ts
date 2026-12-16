@@ -218,9 +218,20 @@ describe("secrets never appear in API responses, error bodies or logs", () => {
     const all = [...Object.values(SECRETS), FILE_SECRET];
     // Every upstream answer echoes back whatever secret it was sent (URL, headers), with assorted statuses.
     const statuses = [400, 401, 403, 404, 429, 500];
+    const catalogInits: string[] = [];
     let n = 0;
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const sent = `${url} ${JSON.stringify(init?.headers ?? {})}`;
+      if (String(url) === "https://openrouter.ai/api/v1/models") {
+        // The public catalogue: must never receive a key.
+        catalogInits.push(JSON.stringify(init ?? {}));
+        return new Response(
+          JSON.stringify({
+            data: [{ id: "meta/muse-ember-1.1:free", pricing: { prompt: "0", completion: "0" }, architecture: { input_modalities: ["text", "image"] } }],
+          }),
+          { status: 200 },
+        );
+      }
       if (String(url).includes("/ai/models/search")) {
         return new Response(JSON.stringify({ success: true, result: [{ name: "@cf/mistralai/mistral-small-3.1-24b-instruct", properties: [] }] }), { status: 200 });
       }
@@ -255,6 +266,7 @@ describe("secrets never appear in API responses, error bodies or logs", () => {
       { ...full, backupProvider: null, provider: "cloudflare", cloudflareTransport: "openai" },
       { ...full, provider: "cloudflare", backupProvider: "openai-compatible" },
       { ...full, provider: "openai-compatible", backupProvider: "gemini" },
+      { ...full, provider: "openai-compatible", backupProvider: "cloudflare", openaiBaseUrl: "https://openrouter.ai/api/v1", openaiModel: "meta/muse-ember-1.1:free" },
     ];
     for (const cfg of configs) {
       const put = await hit(request(a).put("/api/settings").send(cfg));
@@ -276,6 +288,8 @@ describe("secrets never appear in API responses, error bodies or logs", () => {
     for (const s of [FILE_SECRET, SECRETS.OPENAI_COMPAT_API_KEY, SECRETS.CLOUDFLARE_ACCOUNT_ID, SECRETS.CLOUDFLARE_API_TOKEN]) {
       expect(sentAll).toContain(s);
     }
+    expect(catalogInits.length).toBeGreaterThan(0);
+    for (const s of Object.values(SECRETS)) expect(catalogInits.join(" ")).not.toContain(s);
     const haystack = [...bodies, ...logs].join("\n");
     for (const s of all) expect(haystack, s).not.toContain(s);
     // The responses did carry real error messages (not a blanket 500).
