@@ -3,7 +3,7 @@ import { imageForModel } from "../image/raster.js";
 import type { AppContext } from "../context.js";
 import { cacheKey, readReview, writeReview, type ReviewKind } from "./cache.js";
 import { PROMPT_VERSION, REVIEW_SYSTEM, reviewPrompt } from "./prompts.js";
-import { reviewSchema, type ReviewResult } from "./schema.js";
+import { reviewReplySchema, type ReviewResult } from "./schema.js";
 
 export { PROMPT_VERSION };
 import { combinedBrief } from "../forms.js";
@@ -76,6 +76,6 @@ export function reviewLogo(
     promptVersion: PROMPT_VERSION,
     system: REVIEW_SYSTEM,
     prompt: reviewPrompt,
-    schema: reviewSchema,
+    schema: reviewReplySchema,
   });
 }

@@ -1,7 +1,7 @@
 import type { AppContext } from "../context.js";
 import { runCachedReview } from "./review.js";
 import { ADVANCED_PROMPT_VERSION, ADVANCED_SYSTEM, advancedPrompt } from "./prompts.js";
-import { advancedSchema, type AdvancedReview } from "./schema.js";
+import { advancedReplySchema, type AdvancedReview } from "./schema.js";
 
 export type { AdvancedReview };
 
@@ -15,6 +15,6 @@ export function advancedReview(
     promptVersion: ADVANCED_PROMPT_VERSION,
     system: ADVANCED_SYSTEM,
     prompt: advancedPrompt,
-    schema: advancedSchema,
+    schema: advancedReplySchema,
   });
 }

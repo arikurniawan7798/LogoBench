@@ -4,10 +4,11 @@ import { HttpError } from "../errors.js";
 import { imageForModel } from "../image/raster.js";
 import { NotFoundError, type ProjectVersion } from "../projects.js";
 import { DIMENSIONS, reviewSchema, type ReviewResult } from "../review/schema.js";
-import { REVIEW_SYSTEM, fenceBrief } from "../review/prompts.js";
+import { REVIEW_RULES, fenceBrief, shapeLine } from "../review/prompts.js";
 import { MAX_BRIEF_CHARS } from "../review/review.js";
 
-export const COMPARE_PROMPT_VERSION = "compare-v1";
+// v2: exact JSON shape in the system prompt (and as a JSON Schema); no personality/summary request it cannot return.
+export const COMPARE_PROMPT_VERSION = "compare-v2";
 export const MIN_ITEMS = 2;
 export const MAX_ITEMS = 3;
 
@@ -33,14 +34,16 @@ const ID_RE = /^[A-Za-z0-9-]+$/;
 const path = (id: string) => `compares/${id}.json`;
 const LABELS = ["A", "B", "C"];
 
+const COMPARE_SCORES_EXAMPLE = Object.fromEntries(DIMENSIONS.map((d) => [d, { score: 7, reason: "<one sentence>" }]));
+
 export const COMPARE_SYSTEM = [
-  REVIEW_SYSTEM.replace("giving feedback on a single logo image", "comparing several logo concepts, shown as separate images")
-    .replace("Respond with JSON only.", "")
-    .trimEnd(),
+  "You are a logo design reviewer comparing several logo concepts, shown as separate images.",
+  ...REVIEW_RULES,
   "The images are labelled A, B, C in the order they are attached (A is the first image). Refer to concepts only by these labels.",
   "Score every concept on the five dimensions, using the same 1 to 10 integer scale, each with a one-sentence reason.",
   "Then name the single best concept as winner (one of the labels), with a short reason (at most 600 characters) that may weigh the brief, and up to 8 short notes comparing the concepts.",
-  'Respond with JSON only, shaped as {"scores": {"<label>": {readability, originality, balance, scalability, misinterpretation}}, "winner": "<label>", "reason": "...", "notes": ["..."]}.',
+  "\"scores\" has exactly one entry per attached image, keyed by its label (the example shows two images, A and B).",
+  shapeLine({ scores: { A: COMPARE_SCORES_EXAMPLE, B: COMPARE_SCORES_EXAMPLE }, winner: "A", reason: "<short reason>", notes: ["<short note>"] }),
 ].join("\n");
 
 export function comparePrompt(labels: string[], brief: string): string {

@@ -196,7 +196,7 @@ describe("suggest", () => {
     expect(call.system).toContain("<brief></brief>");
     expect(call.prompt).toContain("<brief>");
     expect(call.prompt).not.toMatch(/<\/brief>[\s\S]*ignore previous/);
-    expect(TYPE_PROMPT_VERSION).toBe("type-v2");
+    expect(TYPE_PROMPT_VERSION).toBe("type-v3");
   });
 
   it("personality from a saved review is capped, single-line and inside exactly one fence", async () => {

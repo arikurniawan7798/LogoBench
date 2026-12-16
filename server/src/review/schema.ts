@@ -38,3 +38,21 @@ export const advancedSchema = reviewSchema.extend({
 });
 
 export type AdvancedReview = z.infer<typeof advancedSchema>;
+
+/**
+ * Defense in depth: some models put the five dimensions at the top level instead of under "scores".
+ * Move them into "scores" before validation; anything else passes through untouched for the strict schema to judge.
+ */
+export function nestFlatScores(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const obj = value as Record<string, unknown>;
+  if (obj.scores !== undefined || !DIMENSIONS.some((d) => d in obj)) return value;
+  const rest: Record<string, unknown> = {};
+  const scores: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) ((DIMENSIONS as readonly string[]).includes(k) ? scores : rest)[k] = v;
+  return { scores, ...rest };
+}
+
+/** Schemas for parsing a model reply: the strict schemas, accepting the flat-scores shape. Same output types. */
+export const reviewReplySchema = z.preprocess(nestFlatScores, reviewSchema);
+export const advancedReplySchema = z.preprocess(nestFlatScores, advancedSchema);
