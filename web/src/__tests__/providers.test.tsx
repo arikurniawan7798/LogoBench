@@ -123,13 +123,13 @@ describe("Settings: providers", () => {
     expect(within(cf).getByText(/10,000 neurons per day, resetting at 00:00 UTC/)).toBeInTheDocument();
     expect(within(cf).getByText(/Keep the account on the Free plan/)).toBeInTheDocument();
     expect(within(cf).getAllByText(/check cloudflare.s current terms/i).length).toBeGreaterThanOrEqual(1);
-    expect(within(cf).getByText(/examples, verify they are free for your account and plan/i)).toBeInTheDocument();
+    expect(within(cf).getByText(/the list holds examples: verify they are free for your account and plan before use/i)).toBeInTheDocument();
     expect(within(cf).getByText(/cannot know which models are free on your plan/i)).toBeInTheDocument();
     expect(screen.getAllByText(/^Privacy:/).length).toBe(4);
     expect(screen.getByText(/free tiers of some providers .* may use requests to improve their models/i)).toBeInTheDocument();
   });
 
-  it("Cloudflare candidates are examples that fill the model field; no paid-only or caption-only model is suggested", async () => {
+  it("Cloudflare model dropdown: grouped examples with exact ids and notes; no paid-only, caption-only or non-chat model", async () => {
     const ids = CLOUDFLARE_CANDIDATES.map((c) => c.id);
     expect(ids).toEqual([
       "@cf/mistralai/mistral-small-3.1-24b-instruct",
@@ -139,25 +139,125 @@ describe("Settings: providers", () => {
     ]);
     expect(ids.join(" ")).not.toMatch(/kimi|llava|moondream|clef/i);
     mockFetch({ "GET /api/settings": () => ({ status: 200, body: settings }) });
-    const user = userEvent.setup();
     render(<Settings />);
     const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
-    const field = within(cf).getByLabelText("Model id");
-    expect(field).toHaveValue("");
-    const noteOf = (id: RegExp) => within(cf).getByText(id, { selector: "button" }).nextElementSibling;
-    expect(noteOf(/mistral-small-3\.1/)).toHaveTextContent(/^Recommended starting point \(verified\)/);
-    expect(noteOf(/mistral-small-3\.1/)).toHaveTextContent(/3 of 3 real reviews.*55 to 75 neurons.*160 reviews a day/);
-    expect(noteOf(/llama-4-scout/)).toHaveTextContent(/verified with a tiny test image only/i);
-    expect(noteOf(/llama-3\.2-11b-vision/)).toHaveTextContent("Not yet tested.");
-    expect(noteOf(/qwen3\.8-27b/)).toHaveTextContent(/^Reasoning model, expensive: not recommended\..*283 neurons.*35 reviews a day.*cut off/);
-    expect(within(cf).getAllByText(/recommended starting point/i)).toHaveLength(1);
+    const select = within(cf).getByRole("combobox", { name: "Model" }) as HTMLSelectElement;
+    expect(select).toHaveClass("select-chevron");
+    // first time: the disabled placeholder is selected and the free-text field is hidden
+    expect(select.value).toBe("");
+    const placeholder = within(select).getByRole("option", { name: "Choose a model" }) as HTMLOptionElement;
+    expect(placeholder).toBeDisabled();
+    expect(within(cf).queryByLabelText("Model id")).toBeNull();
+    // groups, in order, with short readable option text and the exact @cf ids as values
+    const groups = [...select.querySelectorAll("optgroup")].map((g) => [
+      g.label,
+      [...g.querySelectorAll("option")].map((o) => [o.value, o.textContent]),
+    ]);
+    expect(groups).toEqual([
+      ["Recommended", [["@cf/mistralai/mistral-small-3.1-24b-instruct", "Mistral Small 3.1 24B · verified · ~60 neurons/review · ~160 reviews/day"]]],
+      [
+        "Other free image-capable models (examples)",
+        [
+          ["@cf/meta/llama-4-scout-17b-16e-instruct", "Llama 4 Scout 17B · tested with a tiny image only"],
+          ["@cf/meta/llama-3.2-11b-vision-instruct", "Llama 3.2 11B Vision · not yet tested"],
+        ],
+      ],
+      ["Not recommended", [["@cf/qwen/qwen3.8-27b", "Qwen 3.8 27B · reasoning model · ~283 neurons/review · ~35 reviews/day · can be cut off"]]],
+    ]);
+    const last = select.options[select.options.length - 1]!;
+    expect([last.value, last.textContent]).toEqual(["__other__", "Other model id…"]);
+    expect(select.textContent).not.toMatch(/kimi|llava|moondream|clef/i);
     expect(within(cf).getByText(/real logos cost more than tiny test images/i)).toBeInTheDocument();
-    expect(within(cf).queryByText(/clef/i)).toBeNull();
-    await user.click(within(cf).getByRole("button", { name: `Use ${CLOUDFLARE_CANDIDATES[0].id}` }));
-    expect(field).toHaveValue(CLOUDFLARE_CANDIDATES[0].id);
+    expect(within(cf).getByText(/cannot know which models are free on your plan/i)).toBeInTheDocument();
     // transport lives in a collapsed "Advanced" section
     expect(within(cf).getByText(/advanced: transport/i).closest("details")).not.toHaveAttribute("open");
     expect(within(cf).getByLabelText("Endpoint")).toHaveValue("openai");
+  });
+
+  it("choosing a listed model shows its note; Save sends the exact id", async () => {
+    const put = vi.fn();
+    mockFetch({
+      "GET /api/settings": () => ({ status: 200, body: { ...settings, provider: "cloudflare" } }),
+      "PUT /api/settings": (init) => {
+        const b = JSON.parse(String(init?.body));
+        put(b);
+        return { status: 200, body: { ...settings, ...b } };
+      },
+    });
+    const user = userEvent.setup();
+    render(<Settings />);
+    const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
+    const select = within(cf).getByRole("combobox", { name: "Model" });
+    // empty model: the browser's required check blocks Save, as before
+    expect(select).toBeRequired();
+    await user.click(screen.getByRole("button", { name: /save settings/i }));
+    expect(put).not.toHaveBeenCalled();
+    await user.selectOptions(select, "@cf/qwen/qwen3.8-27b");
+    expect(select).toHaveAccessibleDescription(/reasoning model, expensive: not recommended\..*283 neurons.*35 reviews a day.*cut off/i);
+    await user.selectOptions(select, "@cf/mistralai/mistral-small-3.1-24b-instruct");
+    const note = within(cf).getByText(/^Recommended starting point \(verified\)/);
+    expect(note).toHaveTextContent(/3 of 3 real reviews.*55 to 75 neurons.*160 reviews a day/);
+    expect(within(cf).queryByLabelText("Model id")).toBeNull();
+    await user.selectOptions(select, "@cf/meta/llama-3.2-11b-vision-instruct");
+    expect(within(cf).getByText("Not yet tested.")).toBeInTheDocument();
+    await user.selectOptions(select, "@cf/meta/llama-4-scout-17b-16e-instruct");
+    expect(within(cf).getByText(/verified with a tiny test image only/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /save settings/i }));
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(put.mock.calls[0][0].cloudflareModel).toBe("@cf/meta/llama-4-scout-17b-16e-instruct");
+  });
+
+  it("'Other model id…' reveals the text field (pre-filled); choosing a listed model hides it again", async () => {
+    const put = vi.fn();
+    mockFetch({
+      "GET /api/settings": () => ({ status: 200, body: { ...settings, provider: "cloudflare", cloudflareModel: "@cf/mistralai/mistral-small-3.1-24b-instruct" } }),
+      "PUT /api/settings": (init) => {
+        const b = JSON.parse(String(init?.body));
+        put(b);
+        return { status: 200, body: { ...settings, ...b } };
+      },
+    });
+    const user = userEvent.setup();
+    render(<Settings />);
+    const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
+    const select = within(cf).getByRole("combobox", { name: "Model" });
+    expect(select).toHaveValue("@cf/mistralai/mistral-small-3.1-24b-instruct");
+    await user.selectOptions(select, "__other__");
+    const field = within(cf).getByLabelText("Model id");
+    expect(field).toHaveValue("@cf/mistralai/mistral-small-3.1-24b-instruct");
+    expect(field).toHaveClass("font-mono");
+    expect(field).toHaveAccessibleDescription("Paste the exact id from Cloudflare's catalogue; make sure the chosen model supports image input.");
+    await user.clear(field);
+    await user.type(field, "@cf/vendor/my-vision-model");
+    await user.click(screen.getByRole("button", { name: /save settings/i }));
+    expect(put.mock.calls[0][0].cloudflareModel).toBe("@cf/vendor/my-vision-model");
+    // still "Other" after the save round-trip
+    expect(await within(cf).findByLabelText("Model id")).toHaveValue("@cf/vendor/my-vision-model");
+    expect(select).toHaveValue("__other__");
+    await user.selectOptions(select, "@cf/qwen/qwen3.8-27b");
+    expect(within(cf).queryByLabelText("Model id")).toBeNull();
+  });
+
+  it("a saved id that is not in the list opens as 'Other' with the field pre-filled; an empty Other field blocks Save", async () => {
+    const put = vi.fn();
+    mockFetch({
+      "GET /api/settings": () => ({ status: 200, body: { ...settings, provider: "cloudflare", cloudflareModel: "@cf/someone/custom-vision" } }),
+      "PUT /api/settings": () => {
+        put();
+        return { status: 200, body: settings };
+      },
+    });
+    const user = userEvent.setup();
+    render(<Settings />);
+    const cf = await screen.findByRole("group", { name: "Cloudflare Workers AI" });
+    expect(within(cf).getByRole("combobox", { name: "Model" })).toHaveValue("__other__");
+    const field = within(cf).getByLabelText("Model id");
+    expect(field).toHaveValue("@cf/someone/custom-vision");
+    expect(within(cf).getByText(/a model you chose yourself/i)).toBeInTheDocument();
+    await user.clear(field);
+    expect(field).toBeRequired();
+    await user.click(screen.getByRole("button", { name: /save settings/i }));
+    expect(put).not.toHaveBeenCalled();
   });
 
   it("is disabled with an explanation in the demo", async () => {
@@ -167,7 +267,7 @@ describe("Settings: providers", () => {
     await screen.findByText(/settings are read-only in this demo/i);
     for (const r of screen.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(screen.getByLabelText(/backup provider/i)).toBeDisabled();
-    expect(screen.getByRole("group", { name: "Cloudflare Workers AI" }).querySelector("input")).toBeDisabled();
+    expect(within(screen.getByRole("group", { name: "Cloudflare Workers AI" })).getByRole("combobox", { name: "Model" })).toBeDisabled();
   });
 
   it("openRouterProblem", () => {

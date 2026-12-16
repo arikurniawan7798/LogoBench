@@ -35,25 +35,50 @@ export const OPENAI_PRESETS = [
 ] as const;
 
 /**
- * Cloudflare model ids to try. Examples only: the app cannot know which models are free on the user's plan (it checks
- * Cloudflare's catalog at request time and refuses models flagged as needing Workers Paid). The neuron figures come from
- * one small test image (384 px PNG, short reply) on the maintainer's free account: examples, not a promise for reviews.
+ * Cloudflare models offered in the Settings dropdown. Examples only: the app cannot know which models are free on the
+ * user's plan (the server checks Cloudflare's catalog at request time and refuses models flagged as needing Workers
+ * Paid). Figures were measured on the maintainer's free account: examples, not a promise.
+ * `short` is the option text after the name; `note` is shown under the control for the selected model.
  */
+export const CLOUDFLARE_GROUPS = [
+  { id: "recommended", label: "Recommended" },
+  { id: "other", label: "Other free image-capable models (examples)" },
+  { id: "not", label: "Not recommended" },
+] as const;
 export const CLOUDFLARE_CANDIDATES = [
   {
     id: "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    name: "Mistral Small 3.1 24B",
+    group: "recommended",
+    short: "verified · ~60 neurons/review · ~160 reviews/day",
     note: "Recommended starting point (verified): 3 of 3 real reviews valid on the first try, about 55 to 75 neurons per review (mean 62, so roughly 160 reviews a day on the free allowance), measured on 2026-12-16 on the maintainer's free account.",
   },
   {
     id: "@cf/meta/llama-4-scout-17b-16e-instruct",
+    name: "Llama 4 Scout 17B",
+    group: "other",
+    short: "tested with a tiny image only",
     note: "Verified with a tiny test image only (about 22 neurons for that tiny call); not yet measured on real reviews.",
   },
-  { id: "@cf/meta/llama-3.2-11b-vision-instruct", note: "Not yet tested." },
+  {
+    id: "@cf/meta/llama-3.2-11b-vision-instruct",
+    name: "Llama 3.2 11B Vision",
+    group: "other",
+    short: "not yet tested",
+    note: "Not yet tested.",
+  },
   {
     id: "@cf/qwen/qwen3.8-27b",
+    name: "Qwen 3.8 27B",
+    group: "not",
+    short: "reasoning model · ~283 neurons/review · ~35 reviews/day · can be cut off",
     note: "Reasoning model, expensive: not recommended. About 283 neurons per real review (roughly 35 reviews a day on the free allowance), and its reply can be cut off while it is still thinking.",
   },
 ] as const;
+
+/** Select value for "Other model id…" (never a valid model id, so it can never be saved). */
+export const OTHER_MODEL = "__other__";
+const isListedModel = (id: string) => CLOUDFLARE_CANDIDATES.some((m) => m.id === id);
 
 const isOpenRouter = (url: string) => {
   try {
@@ -417,6 +442,10 @@ function OpenAiCard({ form, saved, set, problem, highlighted }: CardProps & { pr
 function CloudflareCard({ form, saved, set, highlighted }: CardProps) {
   const needed = form.provider === "cloudflare" || form.backupProvider === "cloudflare";
   const both = saved.hasCloudflareToken && saved.hasCloudflareAccount;
+  // A saved id that is not in the list opens in "Other model id…" mode, with the text field pre-filled.
+  const [other, setOther] = useState(() => form.cloudflareModel !== "" && !isListedModel(form.cloudflareModel));
+  const chosen = CLOUDFLARE_CANDIDATES.find((m) => m.id === form.cloudflareModel);
+  const selectValue = other ? OTHER_MODEL : chosen ? chosen.id : "";
   return (
     <Card as="fieldset" className={cn("min-w-0", highlighted && "border-accent-line")}>
       <legend className="sr-only">Cloudflare Workers AI</legend>
@@ -432,45 +461,69 @@ function CloudflareCard({ form, saved, set, highlighted }: CardProps) {
         }
       />
       <div className="flex flex-col gap-4">
-        <Input
-          id="cloudflare-model"
-          label="Model id"
-          type="text"
+        <Select
+          id="cloudflare-model-select"
+          label="Model"
           required={needed}
-          placeholder="@cf/vendor/model-name"
-          className="font-mono"
-          value={form.cloudflareModel}
-          onChange={(e) => set("cloudflareModel", e.target.value)}
-          spellCheck={false}
-          list="cloudflare-candidates"
-          hint="Paste the exact id from Cloudflare's model catalogue. Make sure the chosen model supports image input."
-        />
-        <datalist id="cloudflare-candidates">
-          {CLOUDFLARE_CANDIDATES.map((m) => (
-            <option key={m.id} value={m.id} />
+          value={selectValue}
+          describedBy="cloudflare-model-note"
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === OTHER_MODEL) {
+              setOther(true);
+              return; // keep the current value as the starting point of the text field
+            }
+            setOther(false);
+            set("cloudflareModel", v);
+          }}
+        >
+          <option value="" disabled>
+            Choose a model
+          </option>
+          {CLOUDFLARE_GROUPS.map((g) => (
+            <optgroup key={g.id} label={g.label}>
+              {CLOUDFLARE_CANDIDATES.filter((m) => m.group === g.id).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} · {m.short}
+                </option>
+              ))}
+            </optgroup>
           ))}
-        </datalist>
-        <div className="rounded-lg border border-line p-3.5 text-[0.8125rem] leading-6 text-fg-muted">
-          <p className="font-medium text-fg">Candidates to test</p>
-          <p>Examples, verify they are free for your account and plan before use: LogoBench cannot know which models are free on your plan.</p>
-          <ul className="mt-2 flex flex-col gap-2" aria-label="Candidate model ids">
-            {CLOUDFLARE_CANDIDATES.map((m) => (
-              <li key={m.id} className="flex min-w-0 max-w-full flex-col items-start gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => set("cloudflareModel", m.id)}
-                  className="max-w-full break-all rounded-md border border-line bg-subtle px-2 py-0.5 text-left font-mono text-[0.6875rem] leading-5 text-fg hover:border-accent-line hover:bg-accent-soft pointer-coarse:py-1.5"
-                  aria-label={`Use ${m.id}`}
-                >
-                  {m.id}
-                </button>
-                <span className="text-xs leading-5">{m.note}</span>
-              </li>
-            ))}
-          </ul>
+          <option value={OTHER_MODEL}>Other model id…</option>
+        </Select>
+        {other && (
+          <Input
+            id="cloudflare-model"
+            label="Model id"
+            type="text"
+            required={needed}
+            placeholder="@cf/vendor/model-name"
+            className="font-mono"
+            value={form.cloudflareModel}
+            onChange={(e) => set("cloudflareModel", e.target.value)}
+            spellCheck={false}
+            hint="Paste the exact id from Cloudflare's catalogue; make sure the chosen model supports image input."
+          />
+        )}
+        <div id="cloudflare-model-note" className="rounded-lg border border-line p-3.5 text-[0.8125rem] leading-6 text-fg-muted">
+          {chosen && !other ? (
+            <>
+              <p className="break-all font-mono text-[0.75rem] text-fg">{chosen.id}</p>
+              <p className="mt-1">{chosen.note}</p>
+            </>
+          ) : (
+            <p>
+              {other
+                ? "A model you chose yourself: LogoBench has not measured it."
+                : "Pick a model. Mistral Small 3.1 is the recommended starting point."}
+            </p>
+          )}
           <p className="mt-2">
-            Figures are measurements on one account, not a promise: real logos cost more than tiny test images (about 2.5 to 7
-            times as much for 1 to 1.8 MB logos).
+            {/* In "Other" mode the text field's hint carries this sentence. */}
+            {!other && "Make sure the chosen model supports image input. "}
+            The list holds examples: verify they are free for your account and plan before use, LogoBench cannot know which models
+            are free on your plan. Figures are measurements on one account, not a promise: real logos cost more than tiny test images
+            (about 2.5 to 7 times as much for 1 to 1.8 MB logos).
           </p>
           <p className="mt-2">
             Before the first request LogoBench looks the model up in your Cloudflare catalogue and refuses models marked as needing
