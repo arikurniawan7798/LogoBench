@@ -15,15 +15,19 @@ export class HttpError extends Error {
   }
 }
 
-const AI_STATUS = { NO_KEY: 401, BAD_KEY: 401, RATE_LIMIT: 429, BAD_MODEL: 422, BAD_OUTPUT: 422, NETWORK: 502 } as const;
+const AI_STATUS = { NO_KEY: 401, BAD_KEY: 401, RATE_LIMIT: 429, QUOTA_EXHAUSTED: 429, BAD_MODEL: 422, BAD_OUTPUT: 422, NETWORK: 502 } as const;
 
 /** Client-safe message for an AI error (NO_KEY / BAD_MODEL point the user to Settings). */
 export function aiMessage(e: AiError): string {
   switch (e.code) {
     case "NO_KEY":
+      // Providers other than Gemini name their own missing variable (e.g. CLOUDFLARE_API_TOKEN in .env).
+      if (/\.env|Settings/.test(e.message)) return e.message;
       return "No Gemini API key configured. Set GEMINI_API_KEY in the server's .env file, then restart the server (see the Settings page for setup steps).";
     case "BAD_MODEL":
-      return `${e.message} Change the model in Settings.`;
+      return /Settings/.test(e.message) ? e.message : `${e.message} Change the model in Settings.`;
+    case "QUOTA_EXHAUSTED":
+      return /backup provider/.test(e.message) ? e.message : `${e.message} To keep working, choose a backup provider in Settings.`;
     case "RATE_LIMIT":
       return e.retryAfterSec ? `${e.message} Retry in about ${e.retryAfterSec}s.` : e.message;
     default:
@@ -37,7 +41,12 @@ export function errorHandler(err: any, _req: Request, res: Response, next: NextF
   if (err instanceof AiError) {
     if (err.code === "RATE_LIMIT" && err.retryAfterSec) res.setHeader("Retry-After", String(err.retryAfterSec));
     res.status(AI_STATUS[err.code]).json({
-      error: { code: err.code, message: aiMessage(err), ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}) },
+      error: {
+        code: err.code,
+        message: aiMessage(err),
+        ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}),
+        ...(err.resetsAt ? { resetsAt: err.resetsAt } : {}),
+      },
     });
     return;
   }

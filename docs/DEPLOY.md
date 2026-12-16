@@ -11,7 +11,8 @@ What a visitor can and cannot do in demo mode:
 - **Cannot** change or upload anything. Every write (uploads, the Tools page generators, renames, reviews, suggestions,
   saving colors, type, briefs, forms or settings, comparisons, Create identity, deletes) is refused with
   `403 DEMO_MODE` before any request body is read, and the controls for them are disabled with an explanation. The demo
-  never parses or renders a file a visitor sends. No AI provider is ever called and `GEMINI_API_KEY` is never read.
+  never parses or renders a file a visitor sends. No AI provider is ever called and no provider credential (`GEMINI_API_KEY`, `OPENAI_COMPAT_API_KEY`,
+  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`) is ever read.
 - The sample data lives in an ephemeral folder and is **re-seeded on every cold start** (it takes about 2 seconds;
   `/api/health` answers `503` until it is ready, then `200`). Nothing a visitor does survives a restart, because
   nothing a visitor does is stored in the first place.
@@ -61,7 +62,8 @@ lowest value.
    Do not change the instance type, and do not add disks, databases, cron jobs or other services.
    (Without Blueprints: **New > Web Service**, pick the repository, Language **Docker**, Instance Type **Free**, Health
    Check Path `/api/health`, and add the environment variables `PORT=10000` and `TRUST_PROXY=1`.)
-4. **Do not add `GEMINI_API_KEY`** (or any other secret). Demo mode never reads it, and the image contains none.
+4. **Do not add `GEMINI_API_KEY`, `OPENAI_COMPAT_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` or `CLOUDFLARE_API_TOKEN`** (or any
+   other secret). Demo mode never reads them, and the image contains none.
 5. Deploy. The first build takes several minutes (it installs dependencies and builds the web app). The log then shows
    `Seeding demo data ... Demo data ready in 1.x s.` and Render marks the service live once `/api/health` returns 200.
 6. Open `https://<service-name>.onrender.com`. You do not need `ALLOWED_HOSTS`: Render passes the service's own
@@ -192,8 +194,8 @@ needed. Do not add any secrets. Spaces can also be embedded in an iframe on hugg
 ## 4. Avoiding costs
 
 - **No AI, no key.** Demo mode makes zero model calls: the write guard refuses every AI route and, as a second line,
-  the server's provider in demo mode refuses every call. It never reads `GEMINI_API_KEY` (or `.env`). **Do not add a
-  Gemini key, or any other secret, to the hosting environment.**
+  the server's provider in demo mode refuses every call. It never reads `GEMINI_API_KEY` or any other provider credential (or `.env`). **Do not add a
+  Gemini key, a Cloudflare token or any other secret to the hosting environment.**
 - **Nothing to pay for around it.** No database, no persistent disk, no object storage, no paid add-ons, no analytics,
   no CDN, no container registry (the host builds the image from the repository), and no custom domain purchase is
   needed (the platform's subdomain works).
@@ -227,3 +229,4 @@ All optional; without them LogoBench behaves exactly as before (loopback only, s
 | `TRUST_PROXY` | off | Number of reverse proxies in front of the app, so the rate limiter sees the visitor's IP from `X-Forwarded-For` instead of the proxy's. Not set by the image; `render.yaml` sets `1`. Never set it without a proxy in front (clients could then choose their own key). |
 | `DATA_DIR` | `data/` (demo: `<os temp>/logobench-demo`) | Where data lives. In demo mode an empty folder is seeded at startup. |
 | `DEMO_REPO_URL` | the GitHub repository | Demo mode only: the banner's "Get the source on GitHub" link (must be `https://`). |
+| `GEMINI_API_KEY`, `OPENAI_COMPAT_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | none | Local mode only: AI provider credentials (see the README's [AI providers](../README.md#ai-providers)). Never read in demo mode; never set them on a demo host. |

@@ -28,8 +28,10 @@ export type ReviewResult = {
   summary: string;
 };
 
-/** POST /api/projects/:id/review */
-export type ReviewResponse = { result: ReviewResult; cached: boolean };
+/** Who answered an AI request (provider name and the model it reported). Absent on results stored before attribution existed. */
+export type Attribution = { provider: string; model: string };
+/** POST /api/projects/:id/review. provider/model: who answered (also for cached results that recorded it). */
+export type ReviewResponse = { result: ReviewResult; cached: boolean; provider?: string; model?: string };
 /** GET /api/projects/:id/review (always a stored review, so cached is true) */
 export type StoredReviewResponse = ReviewResponse & { createdAt: string };
 
@@ -54,22 +56,46 @@ export function projectNameProblem(name: string): string | null {
   return null;
 }
 
-export type Provider = "gemini" | "ollama";
-/** GET/PUT /api/settings response (publicSettings: the key itself is never sent to the browser). */
+export const PROVIDERS = ["gemini", "ollama", "openai-compatible", "cloudflare"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+export type CloudflareTransport = "openai" | "native";
+/** GET/PUT /api/settings response (publicSettings: keys, tokens and account ids are never sent to the browser). */
 export type PublicSettings = {
   provider: Provider;
+  /** Optional backup used when the primary is rate limited, unreachable or out of its daily free allowance. */
+  backupProvider: Provider | null;
   geminiModel: string;
   ollamaModel: string;
   ollamaUrl: string;
+  /** OpenAI-compatible endpoint ("" = not configured). */
+  openaiBaseUrl: string;
+  openaiModel: string;
+  /** Cloudflare Workers AI model id ("" = not chosen). */
+  cloudflareModel: string;
+  cloudflareTransport: CloudflareTransport;
   hasGeminiKey: boolean;
+  hasOpenaiKey: boolean;
+  hasCloudflareToken: boolean;
+  hasCloudflareAccount: boolean;
   /** Only present (true) on the read-only public demo. */
   demo?: boolean;
 };
 
 /** GET /api/config: whether this server is the read-only public demo, and its source link. */
 export type AppConfig = { demo: boolean; repoUrl?: string };
-/** PUT /api/settings body. geminiKey is deliberately omitted: the server keeps any saved/env key when it is absent. */
-export type SettingsInput = Pick<PublicSettings, "provider" | "geminiModel" | "ollamaModel" | "ollamaUrl">;
+/** PUT /api/settings body. No key, token or account id ever: the server reads those from its .env file only. */
+export type SettingsInput = Pick<
+  PublicSettings,
+  | "provider"
+  | "backupProvider"
+  | "geminiModel"
+  | "ollamaModel"
+  | "ollamaUrl"
+  | "openaiBaseUrl"
+  | "openaiModel"
+  | "cloudflareModel"
+  | "cloudflareTransport"
+>;
 
 /** POST /api/projects/:id/advanced-review (server/src/review/schema.ts advancedSchema). */
 export type Priority = "high" | "medium" | "low";
@@ -78,7 +104,7 @@ export type AdvancedResult = ReviewResult & {
   checklist: { item: string; done: boolean }[];
   presentationIdeas: string[];
 };
-export type AdvancedResponse = { result: AdvancedResult; cached: boolean };
+export type AdvancedResponse = { result: AdvancedResult; cached: boolean; provider?: string; model?: string };
 /** GET /api/projects/:id/advanced (always a stored review). */
 export type StoredAdvancedResponse = AdvancedResponse & { createdAt: string };
 
@@ -89,7 +115,7 @@ export type Swatch = { hex: string; rgb: RGB; cmyk: CMYK; cmykApproximate: true;
 export type BrandPalette = { main: Swatch; support: Swatch[]; neutral: Swatch[]; rationale?: string };
 /** GET/PUT /colors carry `note`; POST /colors/suggest also reports whether a saved palette was overwritten. */
 export type PaletteResponse = BrandPalette & { note: string };
-export type SuggestPaletteResponse = PaletteResponse & { replacedSaved: boolean };
+export type SuggestPaletteResponse = PaletteResponse & { replacedSaved: boolean; answeredBy?: Attribution };
 
 /** server/src/type/pairings.ts TypeSystem. Sizes are plain px/rem strings. */
 export const WEB_SCALE_KEYS = ["h1", "h2", "h3", "body", "small"] as const;
@@ -103,7 +129,7 @@ export type TypeSystem = {
     social: Record<(typeof SOCIAL_SCALE_KEYS)[number], string>;
   };
 };
-export type SuggestTypeResponse = { typeSystem: TypeSystem; fallbacks: string[]; replacedSaved: boolean };
+export type SuggestTypeResponse = { typeSystem: TypeSystem; fallbacks: string[]; replacedSaved: boolean; answeredBy?: Attribution };
 
 /** GET /api/mockups */
 export type MockupSpec = { kind: string; width: number; height: number; label: string };
@@ -122,6 +148,8 @@ export type Compare = {
     totals: Record<string, number>;
     promptVersion?: string;
   };
+  /** Who answered (absent on compares stored before attribution existed). */
+  answeredBy?: Attribution;
 };
 export type CompareSummary = { id: string; createdAt: string; projectIds: string[]; winnerProjectId: string };
 
@@ -147,7 +175,7 @@ export const MAX_BRIEF_CHARS = 2000;
 /** server/src/identity/workflow.ts StepEvent, streamed by POST /create-identity. */
 export const IDENTITY_STEPS = ["review", "colors", "type", "mockups", "identity"] as const;
 export type IdentityStep = (typeof IDENTITY_STEPS)[number];
-export type StepError = { code: string; message: string };
+export type StepError = { code: string; message: string; resetsAt?: string };
 export type StepResult = { step: IdentityStep; status: "ok" | "failed" | "skipped"; error?: StepError; note?: string };
 export type StepEvent =
   | { type: "start"; step: IdentityStep }
@@ -160,6 +188,7 @@ export type ApiErrorCode =
   | "NO_KEY"
   | "BAD_KEY"
   | "RATE_LIMIT"
+  | "QUOTA_EXHAUSTED"
   | "BAD_OUTPUT"
   | "NETWORK"
   | "BAD_MODEL"
@@ -174,23 +203,28 @@ export type ApiErrorCode =
   | "TOO_MANY_REQUESTS"
   | "SERVER_BUSY";
 
-export type ApiError = { code: ApiErrorCode | string; message: string; retryAfterSec?: number; status?: number };
+/** resetsAt (QUOTA_EXHAUSTED): when the provider's daily free allowance resets, ISO 8601 UTC. */
+export type ApiError = { code: ApiErrorCode | string; message: string; retryAfterSec?: number; resetsAt?: string; status?: number };
 
 export class ApiRequestError extends Error implements ApiError {
   readonly code: string;
   readonly retryAfterSec?: number;
+  readonly resetsAt?: string;
   readonly status?: number;
   constructor(e: ApiError) {
     super(e.message);
     this.name = "ApiRequestError";
     this.code = e.code;
     this.retryAfterSec = e.retryAfterSec;
+    this.resetsAt = e.resetsAt;
     this.status = e.status;
   }
 }
 
 export function toApiError(e: unknown): ApiError {
-  if (e instanceof ApiRequestError) return { code: e.code, message: e.message, retryAfterSec: e.retryAfterSec, status: e.status };
+  if (e instanceof ApiRequestError) {
+    return { code: e.code, message: e.message, retryAfterSec: e.retryAfterSec, ...(e.resetsAt ? { resetsAt: e.resetsAt } : {}), status: e.status };
+  }
   // Client-side problems (file checks, form validation) are already plain ApiError objects.
   if (e && typeof e === "object" && !(e instanceof Error)) {
     const o = e as Record<string, unknown>;
@@ -223,6 +257,7 @@ async function errorFrom(res: Response): Promise<ApiRequestError> {
       code: typeof o.code === "string" ? o.code : codeForStatus(res.status),
       message: typeof o.message === "string" ? o.message : `Request failed (${res.status})`,
       retryAfterSec: retry,
+      ...(typeof o.resetsAt === "string" && !Number.isNaN(Date.parse(o.resetsAt)) ? { resetsAt: o.resetsAt } : {}),
       status: res.status,
     });
   }

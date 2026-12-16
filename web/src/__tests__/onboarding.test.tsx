@@ -8,10 +8,18 @@ import type { Project, PublicSettings } from "../api";
 
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   provider: "gemini",
+  backupProvider: null,
   geminiModel: "m",
   ollamaModel: "o",
   ollamaUrl: "http://127.0.0.1:11434",
+  openaiBaseUrl: "",
+  openaiModel: "",
+  cloudflareModel: "",
+  cloudflareTransport: "openai",
   hasGeminiKey: false,
+  hasOpenaiKey: false,
+  hasCloudflareToken: false,
+  hasCloudflareAccount: false,
   ...over,
 });
 
@@ -28,6 +36,11 @@ describe("keyStatus", () => {
     expect(keyStatus(settings())).toBe("missing");
     expect(keyStatus(settings({ hasGeminiKey: true }))).toBe("ok");
     expect(keyStatus(settings({ provider: "ollama" }))).toBe("ok");
+    expect(keyStatus(settings({ provider: "cloudflare", hasCloudflareToken: true }))).toBe("missing");
+    expect(keyStatus(settings({ provider: "cloudflare", hasCloudflareToken: true, hasCloudflareAccount: true }))).toBe("ok");
+    expect(keyStatus(settings({ provider: "openai-compatible", openaiBaseUrl: "https://openrouter.ai/api/v1" }))).toBe("missing");
+    expect(keyStatus(settings({ provider: "openai-compatible", openaiBaseUrl: "https://openrouter.ai/api/v1", hasOpenaiKey: true }))).toBe("ok");
+    expect(keyStatus(settings({ provider: "openai-compatible", openaiBaseUrl: "http://127.0.0.1:1234/v1" }))).toBe("ok");
   });
 });
 

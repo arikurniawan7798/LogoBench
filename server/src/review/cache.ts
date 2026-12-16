@@ -2,7 +2,16 @@ import crypto from "node:crypto";
 import type { AppContext } from "../context.js";
 import type { ReviewResult } from "./schema.js";
 
-export type StoredReview<T = ReviewResult> = { key: string; result: T; createdAt: string };
+/** provider/model: who answered (model = the name the server reported when known). Absent on entries written before
+ * attribution existed; those stay valid. */
+export type StoredReview<T = ReviewResult> = { key: string; result: T; createdAt: string; provider?: string; model?: string };
+
+/** provider + model of a stored entry, when both are present strings (old entries have neither). */
+export function attribution(stored: { provider?: unknown; model?: unknown }): { provider: string; model: string } | {} {
+  return typeof stored.provider === "string" && typeof stored.model === "string" && stored.provider && stored.model
+    ? { provider: stored.provider.slice(0, 200), model: stored.model.slice(0, 200) }
+    : {};
+}
 
 export type ReviewKind = "review" | "advanced-review";
 const file = (projectId: string, kind: ReviewKind) => `projects/${projectId}/${kind}.json`;

@@ -10,7 +10,8 @@
     "serve": "tsx src/index.ts --serve-web",
     "build": "tsc --noEmit",
     "test": "vitest run",
-    "seed:demo": "tsx scripts/seed-demo.ts"
+    "seed:demo": "tsx scripts/seed-demo.ts",
+    "bench:provider": "tsx scripts/bench-provider.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.5",

@@ -271,6 +271,45 @@ describe("demo mode: AI and settings", () => {
     }
   });
 
+  it("never reads the new provider credentials and reports the fixed demo settings for every new field", async () => {
+    vi.stubEnv("OPENAI_COMPAT_API_KEY", "DEMO-LEAK-OAI");
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "DEMO-LEAK-ACCOUNT");
+    vi.stubEnv("CLOUDFLARE_API_TOKEN", "DEMO-LEAK-TOKEN");
+    vi.stubEnv("DEMO_MODE", "1");
+    const { loadConfig } = await import("../src/config.js");
+    const c = loadConfig();
+    expect([c.geminiKey, c.openaiKey, c.cloudflareAccountId, c.cloudflareToken]).toEqual([undefined, undefined, undefined, undefined]);
+    const own = await fs.mkdtemp(path.join(os.tmpdir(), "logobench-demo-settings-"));
+    try {
+      await fs.writeFile(
+        path.join(own, "settings.json"),
+        JSON.stringify({ provider: "cloudflare", backupProvider: "gemini", cloudflareModel: "@cf/a/b", openaiBaseUrl: "https://api.mistral.ai/v1" }),
+      );
+      const a = createApp({ demo: true, dataDir: own, hostCheck: false, rateLimit: false });
+      const res = await request(a).get("/api/settings");
+      expect(res.body).toMatchObject({
+        provider: "gemini",
+        backupProvider: null,
+        openaiBaseUrl: "",
+        openaiModel: "",
+        cloudflareModel: "",
+        cloudflareTransport: "openai",
+        hasGeminiKey: false,
+        hasOpenaiKey: false,
+        hasCloudflareToken: false,
+        hasCloudflareAccount: false,
+        demo: true,
+      });
+      expect(JSON.stringify(res.body)).not.toMatch(/DEMO-LEAK/);
+      const put = await request(a).put("/api/settings").send({ provider: "cloudflare" });
+      expect(put.status).toBe(403);
+      const provider = await a.locals.ctx.getProvider();
+      expect(provider.name).toBe("demo");
+    } finally {
+      await fs.rm(own, { recursive: true, force: true });
+    }
+  });
+
   it("GET /api/config tells the web app it is a demo and where the source lives", async () => {
     const res = await request(app).get("/api/config");
     expect(res.body).toEqual({ demo: true, repoUrl: "https://github.com/arikurniawan7798/LogoBench" });

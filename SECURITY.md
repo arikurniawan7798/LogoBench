@@ -11,13 +11,41 @@ The one supported public deployment is the **read-only demo** (`DEMO_MODE=1`, se
 - every request other than GET, HEAD and OPTIONS is refused with `403 DEMO_MODE` before any request body is read, so
   the demo **accepts no uploads** and never parses or renders a file sent by a visitor. A route-matrix test fails if a
   new route is added without being classified;
-- no AI provider is ever called and `GEMINI_API_KEY` (or `.env`) is never read;
+- no AI provider is ever called and no provider credential (`GEMINI_API_KEY`, `OPENAI_COMPAT_API_KEY`,
+  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`) or `.env` is ever read; the settings it reports are fixed;
 - heavy renders of the seeded sample logos are rate-limited per client and limited to 2 at a time (1 per client). A
   render keeps its slot until it finishes, even if the visitor disconnects;
 - responses carry security headers and the SPA a strict Content-Security-Policy.
 
 What the demo does not protect against: volumetric traffic (that is the host's job), and anything that requires
 authentication (there is none).
+
+## AI provider credentials and the OpenAI-compatible base URL (local mode)
+
+- Keys, tokens and account ids come from the server's `.env` only. The settings API refuses them for the
+  OpenAI-compatible and Cloudflare providers and only ever reports whether each is set. Error messages from providers
+  are scrubbed of the key, the token and the Cloudflare account id before they reach the browser or the log.
+- The OpenAI-compatible **base URL is user-configurable**, so the server will POST the logo and the key to whatever
+  URL is saved in Settings (a server-side request the browser asks for). That is acceptable for a single-user app on
+  loopback: whoever can change Settings already controls the machine's `.env`. The URL is still validated: `https://`
+  only (`http://` only for `localhost`, `127.0.0.0/8` and `[::1]`), no embedded user name or password, no query string or
+  fragment, and redirects are not followed, so a key cannot be smuggled to another host through a redirect. In the
+  public demo the URL cannot be changed (settings are fixed and every write is refused) and no provider is ever called.
+- Cloudflare model ids are checked against a strict `@cf/vendor/model` pattern before they are put into the request
+  path, and the account id must be letters and digits only.
+
+## Cost safety (free models only)
+
+LogoBench never adds a paid plan, credits or paid models and never asks for a card. OpenRouter model ids must end in
+`:free`, and before first use the model is looked up in OpenRouter's public catalogue (the request carries no key) and
+refused unless every listed price is zero and it accepts images, or when the lookup fails (fail closed); Cloudflare models
+are looked up in the account's model catalogue before first use and refused when flagged `require_workers_paid`, when
+missing, or when the lookup fails (fail closed); "needs a paid plan / billing / credits" answers become a configuration
+error that is never retried and never sent to the backup provider. The Cloudflare guard relies on Cloudflare's catalogue
+flag and cannot see the account's plan: Cloudflare documents that the Workers Free plan answers with an error once the
+daily 10,000-neuron allowance is used, rather than billing (verify current terms), but **an account on Workers Paid could
+be billed for usage above the free allowance, so keep the account on the Free plan.** For other OpenAI-compatible hosts
+LogoBench cannot tell whether a model or plan is free; paid usage is billed by the provider, not by LogoBench.
 
 ## Untrusted SVGs (local mode)
 

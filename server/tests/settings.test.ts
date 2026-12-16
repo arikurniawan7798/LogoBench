@@ -104,6 +104,20 @@ it("NO_KEY maps to 401 with message telling where to set the key", async () => {
   expect(res.body.error.message).not.toMatch(/Add one on the Settings page/);
 });
 
+it("QUOTA_EXHAUSTED maps to 429 with resetsAt and a hint to configure a backup", async () => {
+  const res = await request(appThrowing(new AiError("QUOTA_EXHAUSTED", "Daily allowance used up.", { resetsAt: "2026-12-16T00:00:00.000Z" }))).get("/boom");
+  expect(res.status).toBe(429);
+  expect(res.body.error).toMatchObject({ code: "QUOTA_EXHAUSTED", resetsAt: "2026-12-16T00:00:00.000Z" });
+  expect(res.body.error.message).toMatch(/backup provider in Settings/);
+  expect(res.headers["retry-after"]).toBeUndefined();
+});
+
+it("NO_KEY from a non-Gemini provider keeps its own setup message", async () => {
+  const msg = "Cloudflare needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in .env (missing: CLOUDFLARE_API_TOKEN).";
+  const res = await request(appThrowing(new AiError("NO_KEY", msg))).get("/boom");
+  expect(res.body.error.message).toBe(msg);
+});
+
 it("maps other AiError codes", async () => {
   for (const [code, status] of [["BAD_KEY", 401], ["BAD_MODEL", 422], ["BAD_OUTPUT", 422], ["NETWORK", 502]] as const) {
     const res = await request(appThrowing(new AiError(code, "m"))).get("/boom");

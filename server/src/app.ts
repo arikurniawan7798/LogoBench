@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Store } from "./storage.js";
 import { loadConfig } from "./config.js";
-import { createProvider, type Provider } from "./ai/provider.js";
+import { createProvider, type Provider, type ProviderDeps } from "./ai/provider.js";
 import type { AppContext } from "./context.js";
 import { projectService } from "./projects.js";
 import { projectsRouter } from "./routes/projects.js";
@@ -31,6 +31,8 @@ export function createApp(
   deps: {
     dataDir?: string;
     provider?: Provider;
+    /** Injectables (fetch, sleep, clock) for the providers built from settings. Tests only. */
+    providerDeps?: ProviderDeps;
     limits?: { uploadBytes?: number; jsonBytes?: number };
     fontFetcher?: FontFetcher;
     webDir?: string;
@@ -59,7 +61,7 @@ export function createApp(
     // With no key the Gemini adapter throws AiError NO_KEY before any network call.
     getProvider: demo
       ? async () => new DemoDisabledProvider()
-      : async () => deps.provider ?? createProvider(await loadSettings(store)),
+      : async () => deps.provider ?? createProvider(await loadSettings(store), deps.providerDeps),
     projects: projectService,
     // In demo mode no request body is ever read: the write guard refuses every non-GET request before any parser runs.
     limits: { uploadBytes, jsonBytes },

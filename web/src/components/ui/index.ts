@@ -12,3 +12,4 @@ export { Spinner } from "./Spinner";
 export { Skeleton } from "./Skeleton";
 export { ScoreRing, ScoreBar, scoreTone } from "./Score";
 export * from "./icons";
+export { SelectMenu, type SelectMenuGroup, type SelectMenuOption } from "./SelectMenu";

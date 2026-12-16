@@ -8,6 +8,7 @@ import { extractPalette } from "./extract.js";
 import { assignRoles, defaultPalette, makeSwatch, MAX_NEUTRAL, MAX_SUPPORT, type BrandPalette, type Swatch } from "./roles.js";
 import { HttpError } from "../errors.js";
 import { recordSource, savedSource, type SavedSource } from "../provenance.js";
+import { attributionOf, type Attribution } from "../ai/provider.js";
 
 // v2: the model now sees imageForModel's normalized PNG (downscaled, EXIF-upright) for raster logos too.
 // v3: the system prompt states the exact JSON shape (and providers send it as a JSON Schema).
@@ -126,7 +127,11 @@ ${fenceBrief(brief)}`;
 
 /** NOTE: this OVERWRITES any saved/edited colors.json with a palette rebuilt from extraction (explicit user action; the route reports replacedSaved).
  * AI proposes names, rationale and main-color choice; the deterministic palette is the base and every AI field is validated, falling back per-field. Result is saved. */
-export async function suggestPalette(ctx: AppContext, projectId: string, opts: { brief?: string } = {}): Promise<BrandPalette> {
+export async function suggestPalette(
+  ctx: AppContext,
+  projectId: string,
+  opts: { brief?: string } = {},
+): Promise<BrandPalette & { answeredBy: Attribution }> {
   const { meta, bytes } = await ctx.projects.latestVersion(ctx, projectId);
   const base = assignRoles(await extractPalette(bytes, meta.mime));
   const brief = await resolveBrief(ctx, projectId, opts.brief);
@@ -167,5 +172,5 @@ export async function suggestPalette(ctx: AppContext, projectId: string, opts: {
     ...(rationale ? { rationale } : {}),
   };
   await savePalette(ctx, projectId, palette, "ai");
-  return palette;
+  return { ...palette, answeredBy: attributionOf(provider) };
 }

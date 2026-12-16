@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import type { AppContext } from "../context.js";
 import { NotFoundError } from "../projects.js";
 import { contentDisposition } from "../http.js";
-import { readReview, isForBytes } from "../review/cache.js";
+import { attribution, readReview, isForBytes } from "../review/cache.js";
 import { advancedReview } from "../review/advanced.js";
 import { advancedSchema } from "../review/schema.js";
 import { MAX_BRIEF_CHARS } from "../review/review.js";
@@ -36,7 +36,7 @@ export function advancedRouter(ctx: AppContext): Router {
     if (!stored || !parsed?.success) throw new NotFoundError("No advanced review yet for this project. Run an advanced review first.");
     const { bytes } = await ctx.projects.latestVersion(ctx, id);
     if (!isForBytes(stored, bytes)) throw new NotFoundError("No advanced review for the current version. Run an advanced review first.");
-    res.json({ result: parsed.data, cached: true, createdAt: stored.createdAt });
+    res.json({ result: parsed.data, cached: true, createdAt: stored.createdAt, ...attribution(stored) });
   }));
 
   r.get("/report.pdf", heavyOf(ctx), heavyWork(async (req, res) => {

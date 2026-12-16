@@ -16,6 +16,8 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
 /** Request timeouts (ms); vision models can be slow to load locally. */
 export const GEMINI_TIMEOUT_MS = 60_000;
 export const OLLAMA_TIMEOUT_MS = 180_000;
+/** OpenAI-compatible endpoints and Cloudflare Workers AI (hosted vision models can take a while on a cold start). */
+export const OPENAI_COMPAT_TIMEOUT_MS = 120_000;
 export const DEFAULT_OLLAMA_MODEL = "llama3.2-vision";
 export const DEFAULT_OLLAMA_URL = "http://localhost:11434";
 /** Linked from the demo banner ("Get the source on GitHub"); override with DEMO_REPO_URL. */
@@ -34,6 +36,11 @@ export type Config = {
   dataDir: string;
   /** Never set in demo mode. */
   geminiKey?: string;
+  /** OPENAI_COMPAT_API_KEY: the key for the configured OpenAI-compatible endpoint. Never set in demo mode. */
+  openaiKey?: string;
+  /** CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN for Workers AI. Never set in demo mode. */
+  cloudflareAccountId?: string;
+  cloudflareToken?: string;
   /** Read-only public demo (DEMO_MODE). */
   demo: boolean;
   /** Address to listen on (HOST, default 127.0.0.1). Non-loopback addresses are only allowed in demo mode. */
@@ -110,7 +117,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port: Number(env.PORT) || 3001,
     dataDir,
+    // The demo never reads any key or account id.
     geminiKey: demo ? undefined : env.GEMINI_API_KEY || undefined,
+    openaiKey: demo ? undefined : env.OPENAI_COMPAT_API_KEY?.trim() || undefined,
+    cloudflareAccountId: demo ? undefined : env.CLOUDFLARE_ACCOUNT_ID?.trim() || undefined,
+    cloudflareToken: demo ? undefined : env.CLOUDFLARE_API_TOKEN?.trim() || undefined,
     demo,
     host: (env.HOST ?? "").trim() || "127.0.0.1",
     allowedHosts: demo ? [...new Set([...parseAllowedHosts(env.ALLOWED_HOSTS), ...platformHosts(env)])] : [],

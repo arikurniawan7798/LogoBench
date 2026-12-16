@@ -9,6 +9,7 @@ import {
   type FormTemplate,
   type Priority,
 } from "../api";
+import AnsweredBy from "../components/AnsweredBy";
 import ErrorBanner from "../components/ErrorBanner";
 import { BusyPanel } from "../components/loading";
 import {
@@ -42,7 +43,9 @@ const PRIORITIES: { id: Priority; label: string }[] = [
 ];
 
 export default function AdvancedTab({ projectId }: { projectId: string }) {
-  const [result, setResult] = useState<{ data: AdvancedResult; cached: boolean; createdAt?: string } | null>(null);
+  const [result, setResult] = useState<{ data: AdvancedResult; cached: boolean; createdAt?: string; provider?: string; model?: string } | null>(
+    null,
+  );
   const [checked, setChecked] = useState(false);
   const [running, setRunning] = useState(false);
   const { locked } = useDemo();
@@ -58,7 +61,7 @@ export default function AdvancedTab({ projectId }: { projectId: string }) {
     setError(null);
     api.getAdvancedReview(projectId).then(
       (r) => {
-        if (live && r) setResult((cur) => cur ?? { data: r.result, cached: r.cached, createdAt: r.createdAt });
+        if (live && r) setResult((cur) => cur ?? { data: r.result, cached: r.cached, createdAt: r.createdAt, provider: r.provider, model: r.model });
         if (live) setChecked(true);
       },
       (e) => {
@@ -78,7 +81,7 @@ export default function AdvancedTab({ projectId }: { projectId: string }) {
     setError(null);
     try {
       const r = await api.runAdvancedReview(projectId, { force });
-      setResult({ data: r.result, cached: r.cached });
+      setResult({ data: r.result, cached: r.cached, provider: r.provider, model: r.model });
     } catch (e) {
       setError(report(e));
     } finally {
@@ -108,6 +111,7 @@ export default function AdvancedTab({ projectId }: { projectId: string }) {
                 cached
               </Badge>
             )}
+            {result && <AnsweredBy provider={result.provider} model={result.model} />}
             {result?.createdAt && <span className="text-xs text-fg-muted">Reviewed {formatDate(result.createdAt)}</span>}
             <DemoNote />
             {result ? (

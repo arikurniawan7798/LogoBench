@@ -9,6 +9,7 @@ import {
   type CompareSummary,
   type Project,
 } from "../api";
+import AnsweredBy from "../components/AnsweredBy";
 import ErrorBanner from "../components/ErrorBanner";
 import { BusyPanel } from "../components/loading";
 import {
@@ -361,6 +362,9 @@ function CompareResult({ compare, nameOf, projects }: { compare: Compare; nameOf
             <p className="mt-2 text-sm text-fg-muted">
               Brief: <span>{compare.brief}</span>
             </p>
+          )}
+          {compare.answeredBy && (
+            <AnsweredBy provider={compare.answeredBy.provider} model={compare.answeredBy.model} className="mt-3 bg-surface" />
           )}
         </div>
       </div>

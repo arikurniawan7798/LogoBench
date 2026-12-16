@@ -150,7 +150,8 @@ export default function Home() {
       {loaded && cards.keyWarning && (
         <Callout tone="warn" title="AI features need an API key">
           <p className="text-fg-muted">
-            Reviews and AI suggestions will not run until the server has a Gemini key (or you switch to a local Ollama model). Saved
+            Reviews and AI suggestions will not run until the server has the selected provider&rsquo;s key in <code>.env</code> (or you
+            switch to a local Ollama model). Saved
             results, mockups and exports keep working. <a href={href.settings()}>Set up a key in Settings</a>.
           </p>
         </Callout>
@@ -370,14 +371,34 @@ function Welcome({ keyStatus: key, provider }: { keyStatus: KeyStatus; provider?
       <ol className="mt-5 flex flex-col gap-4">
         <Step n={1} done={key === "ok"} warn={key === "missing"} title="Add an AI key">
           {key === "ok" ? (
-            <p>{provider === "ollama" ? "Using a local Ollama model: no key needed." : "Your Gemini API key is configured on the server."}</p>
+            <p>
+              {provider === "ollama"
+                ? "Using a local Ollama model: no key needed."
+                : provider === "cloudflare"
+                  ? "Your Cloudflare Workers AI credentials are configured on the server."
+                  : provider === "openai-compatible"
+                    ? "Your OpenAI-compatible provider is configured on the server."
+                    : "Your Gemini API key is configured on the server."}
+            </p>
           ) : key === "missing" ? (
             <>
               <p className="font-medium text-warn">No API key configured yet.</p>
-              <p>
-                Put <code>GEMINI_API_KEY=…</code> in the <code>.env</code> file at the project root and restart the server (a free-tier
-                key works), or switch to a local Ollama model.
-              </p>
+              {provider === "cloudflare" ? (
+                <p>
+                  Put <code>CLOUDFLARE_ACCOUNT_ID=…</code> and <code>CLOUDFLARE_API_TOKEN=…</code> in the <code>.env</code> file at the
+                  project root and restart the server, or pick another provider in Settings.
+                </p>
+              ) : provider === "openai-compatible" ? (
+                <p>
+                  Put <code>OPENAI_COMPAT_API_KEY=…</code> in the <code>.env</code> file at the project root and restart the server, or
+                  pick another provider in Settings.
+                </p>
+              ) : (
+                <p>
+                  Put <code>GEMINI_API_KEY=…</code> in the <code>.env</code> file at the project root and restart the server (a free-tier
+                  key works), or switch to a local Ollama model.
+                </p>
+              )}
               <p className="flex flex-wrap gap-x-4 gap-y-1">
                 <a href={href.settings()}>Open Settings</a>
                 <a href={README_URL} target="_blank" rel="noopener noreferrer">

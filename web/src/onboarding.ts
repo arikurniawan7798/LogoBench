@@ -1,12 +1,23 @@
 import type { Project, PublicSettings } from "./api";
 
-/** Is an AI provider usable? Gemini needs a key on the server; Ollama runs without one. */
+/** Is an AI provider usable? Gemini needs a key on the server, Cloudflare an account id and token, a hosted
+ * OpenAI-compatible endpoint a key (a local one on localhost needs none); Ollama runs without one. */
 export type KeyStatus = "unknown" | "ok" | "missing";
+
+const LOCAL_URL_RE = /^http:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/i;
 
 export function keyStatus(s: PublicSettings | null): KeyStatus {
   if (!s) return "unknown";
-  if (s.provider === "ollama") return "ok";
-  return s.hasGeminiKey ? "ok" : "missing";
+  switch (s.provider) {
+    case "ollama":
+      return "ok";
+    case "cloudflare":
+      return s.hasCloudflareToken && s.hasCloudflareAccount ? "ok" : "missing";
+    case "openai-compatible":
+      return s.hasOpenaiKey || LOCAL_URL_RE.test(s.openaiBaseUrl ?? "") ? "ok" : "missing";
+    default:
+      return s.hasGeminiKey ? "ok" : "missing";
+  }
 }
 
 /** localStorage flag: the demo's "How to explore this demo" guide was dismissed. */

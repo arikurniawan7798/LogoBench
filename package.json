@@ -35,6 +35,7 @@
     "build": "npm run build -w server && npm run build -w web",
     "start": "npm run build -w web && npm run serve -w server",
     "seed:demo": "npm run seed:demo -w server --",
+    "bench:provider": "npm run bench:provider -w server --",
     "start:demo": "cross-env DATA_DIR=data-demo npm start"
   },
   "devDependencies": {

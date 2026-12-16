@@ -2,12 +2,14 @@ import { AiError, type GenerateRequest, type Provider } from "./provider.js";
 
 /** Test helper: returns queued responses (validated through the request schema) and records calls. */
 export class FakeProvider implements Provider {
-  readonly name = "fake";
-  readonly model = "fake-model";
+  readonly name: string;
+  readonly model: string;
   readonly calls: GenerateRequest<unknown>[] = [];
   private queue: unknown[];
-  constructor(responses: unknown[] = []) {
+  constructor(responses: unknown[] = [], id: { name?: string; model?: string } = {}) {
     this.queue = [...responses];
+    this.name = id.name ?? "fake";
+    this.model = id.model ?? "fake-model";
   }
   get callCount(): number {
     return this.calls.length;

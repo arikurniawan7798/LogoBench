@@ -1,3 +1,4 @@
+import { attributionOf, type Attribution } from "../ai/provider.js";
 import fs from "node:fs";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
@@ -201,7 +202,7 @@ ${list}
 ${personality}${fenceBrief(brief)}`;
 }
 
-export type SuggestResult = { typeSystem: TypeSystem; fallbacks: string[] };
+export type SuggestResult = { typeSystem: TypeSystem; fallbacks: string[]; answeredBy: Attribution };
 
 /** NOTE: OVERWRITES any saved/edited type.json (explicit user action; the route reports replacedSaved).
  * The model picks fonts; unknown names fall back deterministically by mood and are reported in `fallbacks`. The scale is computed here. Result is saved. */
@@ -242,5 +243,5 @@ export async function suggestTypography(ctx: AppContext, projectId: string, opts
   }
   const typeSystem: TypeSystem = { heading, body, ...(accent ? { accent } : {}), scale: buildScale() };
   await saveType(ctx, projectId, typeSystem, "ai");
-  return { typeSystem, fallbacks };
+  return { typeSystem, fallbacks, answeredBy: attributionOf(provider) };
 }

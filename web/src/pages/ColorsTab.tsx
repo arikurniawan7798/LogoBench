@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type ApiError, type BrandPalette, type PaletteResponse, type Swatch } from "../api";
+import { api, type ApiError, type Attribution, type BrandPalette, type PaletteResponse, type Swatch } from "../api";
+import AnsweredBy from "../components/AnsweredBy";
 import ErrorBanner from "../components/ErrorBanner";
 import { BusyPanel } from "../components/loading";
 import { Button, Callout, Card, CardHeader, cn, IconPencil, IconSparkles, Input, PageHeader, Skeleton } from "../components/ui";
@@ -24,9 +25,9 @@ function withSwatch(p: BrandPalette, slot: Slot, s: Swatch): BrandPalette {
   return { ...p, [slot.role]: list };
 }
 
-/** Keep only palette fields: `note`/`replacedSaved` are response metadata and must not be sent back on save. */
-const strip = (p: PaletteResponse & { replacedSaved?: boolean }): BrandPalette => {
-  const { note: _note, replacedSaved: _replaced, ...rest } = p;
+/** Keep only palette fields: `note`/`replacedSaved`/`answeredBy` are response metadata and must not be sent back on save. */
+const strip = (p: PaletteResponse & { replacedSaved?: boolean; answeredBy?: Attribution }): BrandPalette => {
+  const { note: _note, replacedSaved: _replaced, answeredBy: _by, ...rest } = p;
   return rest;
 };
 
@@ -41,6 +42,7 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
   const [invalid, setInvalid] = useState(false);
   const [busy, setBusy] = useState<"save" | "suggest" | null>(null);
   const [notice, setNotice] = useState("");
+  const [answeredBy, setAnsweredBy] = useState<Attribution | null>(null);
   const [attempt, setAttempt] = useState(0);
   const report = useApiError();
   const toast = useToast();
@@ -83,6 +85,7 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
       const next = withSwatch(palette, slot, makeSwatch(hex, draftName.trim().slice(0, 40) || undefined));
       const saved = await api.savePalette(projectId, next);
       setPalette(strip(saved));
+      setAnsweredBy(null);
       setEditing(null);
       setNotice(`${slot.label} color saved.`);
       toast.success(`${slot.label} color saved.`);
@@ -101,6 +104,7 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
     try {
       const r = await api.suggestPalette(projectId);
       setPalette(strip(r));
+      setAnsweredBy(r.answeredBy ?? null);
       setEditing(null);
       const msg = r.replacedSaved ? "AI suggestion saved. It replaced the palette you had saved before." : "AI suggestion saved.";
       setNotice(msg);
@@ -146,6 +150,7 @@ export default function ColorsTab({ projectId }: { projectId: string }) {
         }
         actions={
           <>
+            {answeredBy && <AnsweredBy provider={answeredBy.provider} model={answeredBy.model} />}
             <DemoNote />
             <Button onClick={suggest} disabled={busy !== null} loading={busy === "suggest"} loadingText="Asking the model…" icon={<IconSparkles className="size-4" />} {...lock}>
               Suggest with AI
