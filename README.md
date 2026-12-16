@@ -231,7 +231,7 @@ yourself is never overwritten (those steps are skipped). Only one run per projec
 - **Resilience**: pages and tabs are code-split and load behind skeletons shaped like the content; a route-level error
   boundary shows a friendly fallback instead of a blank page; when the server stops answering, one banner says so and
   retries on its own instead of a toast per failed request.
-- **Tests**: 821 (672 server, 149 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
+- **Tests**: 859 (707 server, 152 web), including an end-to-end smoke test that uploads, reviews, builds mockups and
   downloads both zips over the real HTTP stack with a fake provider and a fake font server, so the suite needs no network.
 - **A Windows test-runner crash, worked around**: on the Windows development machine (Node 24), a process opening many
   loopback TCP connections occasionally died with a native fast-fail (exit code `0xC0000409`, no JS error), roughly once
@@ -367,6 +367,25 @@ providers.
   OpenRouter and Mistral, swap both the key in `.env` and the base URL in Settings. The base URL must be `https://`
   (`http://` only for `localhost`, `127.0.0.0/8` or `[::1]`) and may not contain a user name, password or query string.
   On OpenRouter only model ids ending in `:free` are accepted. Make sure the model accepts images.
+- **OpenRouter (free models).** Put your OpenRouter key in `.env` as `OPENAI_COMPAT_API_KEY` and pick the "OpenRouter
+  (free models)" preset: the base URL is filled in and the model becomes a menu of free image-capable models. Checked on
+  2026-12-16 with a free-tier key and a tiny test image (examples only; free models come and go):
+
+  | Model | Status |
+  |---|---|
+  | `meta/muse-ember-1.1:free` | **recommended**: verified, fast (about 3 s), valid JSON |
+  | `nvidia/nemotron-3.5-super-vl:free` | verified, slow (about 25 s), thinks a lot |
+  | `google/gemma-4-31b-it:free`, `google/gemma-4-26b-a4b-it:free` | rate-limited upstream (429) on every try that day; may work at other times |
+  | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | not yet tested |
+
+  "Other model id…" accepts only ids ending in `:free`; the `openrouter/free` router is not offered (its choice of model
+  is unpredictable). Before the first request for a model, LogoBench reads OpenRouter's public model catalogue (without
+  sending your key) and refuses the model unless every listed price is 0 and it accepts images, so an id ending in
+  `:free` with a non-zero price is refused too; if the catalogue cannot be read, the model is refused (fail closed).
+  OpenRouter's free models are shared and limited: accounts without credits have low daily limits, and popular free
+  models are often rate-limited upstream (LogoBench reports "This free model is rate-limited right now" and, if you set
+  one, uses the backup provider). Check OpenRouter's current limits. The "Answered by" badge names the upstream that
+  served the reply (for example "via Meta").
 - **Cloudflare Workers AI.** There is no default model: paste an exact id from Cloudflare's catalogue. Candidates to
   test (examples only; LogoBench cannot know which models are free on your plan, so verify before use). Measured on
   the maintainer's free account; the figures are examples, not a promise:
@@ -394,9 +413,9 @@ providers.
 - **Backup provider.** Used only when the primary is rate limited (after retries), unreachable, or out of its daily
   free allowance. Missing keys, rejected keys, unknown or paid-only models and unusable answers are shown to you instead.
 
-**Cost safety: free models only.** LogoBench never adds a paid plan and never asks for a card. It refuses non-`:free`
-OpenRouter models and Cloudflare models flagged as needing Workers Paid, and it maps "needs a paid plan / billing /
-credits" errors to a configuration error that is never retried or sent to the backup. It cannot tell whether a model or
+**Cost safety: free models only.** LogoBench never adds a paid plan, credits or paid models and never asks for a card.
+It refuses OpenRouter models whose id does not end in `:free` or whose catalogue prices are not all zero, and Cloudflare
+models flagged as needing Workers Paid, and it maps "needs a paid plan / billing / credits" errors to a configuration error that is never retried or sent to the backup. It cannot tell whether a model or
 plan is free on other hosts: use only models and plans you have confirmed are free; paid usage is billed by the
 provider, not by LogoBench. The Cloudflare guard relies on Cloudflare's catalogue flag and cannot see which plan your
 account is on: **if the account is on Workers Paid, usage above the free allowance could be billed, so keep it on the
@@ -408,8 +427,10 @@ Free plan.**
 **Privacy.** With a hosted provider selected (Gemini, an OpenAI-compatible endpoint or Cloudflare), the logo (as a
 downscaled PNG) and the brief are sent to that provider for each AI call, and to the backup provider when it answers.
 Free tiers of some providers (for example the Gemini free tier and Mistral's Experiment plan) may use request data to
-improve or train their models; for confidential client logos use a paid tier, a provider with a zero-data-retention
-option, or Ollama, and check each provider's current terms. With Ollama, AI calls stay on your machine as long as the
+improve or train their models, and OpenRouter's free models may be served by third-party providers that log prompts
+and images and may use them to improve their models. Do not send confidential client logos through free tiers: use a
+paid tier with data controls, a provider with a zero-data-retention option, or Ollama, and check each provider's
+current terms. With Ollama, AI calls stay on your machine as long as the
 Ollama URL points to it. The identity zip downloads its fonts
 from Google Fonts at export time (that request carries only the font names); the zip itself works offline. Nothing else
 leaves the machine. Open the app as `127.0.0.1`, `localhost` or `[::1]`; other host names get a 403.

@@ -36,7 +36,9 @@ authentication (there is none).
 
 ## Cost safety (free models only)
 
-LogoBench never adds a paid plan and never asks for a card. OpenRouter model ids must end in `:free`; Cloudflare models
+LogoBench never adds a paid plan, credits or paid models and never asks for a card. OpenRouter model ids must end in
+`:free`, and before first use the model is looked up in OpenRouter's public catalogue (the request carries no key) and
+refused unless every listed price is zero and it accepts images, or when the lookup fails (fail closed); Cloudflare models
 are looked up in the account's model catalogue before first use and refused when flagged `require_workers_paid`, when
 missing, or when the lookup fails (fail closed); "needs a paid plan / billing / credits" answers become a configuration
 error that is never retried and never sent to the backup provider. The Cloudflare guard relies on Cloudflare's catalogue
